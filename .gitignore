@@ -1,0 +1,36 @@
+# Secrets and personal data: never commit
+.env
+.env.*
+secrets/
+data/
+backups/
+
+# Internal handoff notes and local tool state
+PROGRESS.md
+.claude/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Flutter / Android build output and signing material
+mobile/build/
+.dart_tool/
+.gradle/
+*.apk
+*.aab
+local.properties
+key.properties
+*.jks
+*.keystore
+
+# Model caches
+models/
+*.onnx
+*.gguf
+
+# Editors and OS
+.idea/
+.DS_Store

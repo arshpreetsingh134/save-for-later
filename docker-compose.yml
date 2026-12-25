@@ -1,0 +1,67 @@
+# The LLM shim (llm-shim/server.py) runs on the host, outside Compose, because it
+# needs the logged-in `claude` command. Containers reach it at host.docker.internal.
+x-backend: &backend
+  build: ./backend
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+  environment:
+    DATABASE_URL: postgresql://sfl:sfl@db:5432/sfl
+    API_TOKEN: ${API_TOKEN}
+    LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:8787/v1}
+    LLM_API_KEY: ${SHIM_API_KEY}
+    LLM_MODEL_CARD: ${LLM_MODEL_CARD:-sonnet}
+    LLM_MODEL_VISION: ${LLM_MODEL_VISION:-haiku}
+    WHISPER_MODEL: ${WHISPER_MODEL:-small}
+    TZ_NAME: ${TZ_NAME:-Asia/Kolkata}
+    SERVER_NAME: ${SERVER_NAME:-home-server}
+    HF_HOME: /models/hf
+    FASTEMBED_CACHE_PATH: /models/fastembed
+  volumes:
+    - ${DATA_DIR:-./data}/media:/data/media
+    - ${DATA_DIR:-./data}/models:/models
+    - ./secrets:/secrets:ro
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sfl
+      POSTGRES_PASSWORD: sfl
+      POSTGRES_DB: sfl
+    volumes:
+      - ${DATA_DIR:-./data}/pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sfl -d sfl"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *backend
+    ports:
+      - "${API_PORT:-8000}:8000"
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker"]
+
+  # Nightly at 03:00: database dump plus media mirror into BACKUP_DIR. Point BACKUP_DIR at a
+  # second disk or a synced folder. One-off: docker compose run --rm backup once
+  backup:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment:
+      DATABASE_URL: postgresql://sfl:sfl@db:5432/sfl
+      TZ: ${TZ_NAME:-Asia/Kolkata}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./scripts/backup.sh:/backup.sh:ro
+      - ${DATA_DIR:-./data}/media:/data/media:ro
+      - ${BACKUP_DIR:-./backups}:/backups
