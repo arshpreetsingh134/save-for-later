@@ -59,9 +59,47 @@ void main() {
       expect(recapTopics([]), '');
     });
 
+    test('topics are spelled the way people write them', () {
+      expect(topicName('nasa'), 'NASA');
+      expect(topicName('ai'), 'AI');
+      expect(topicName('ai agents'), 'AI agents');
+      expect(topicName('deep learning'), 'Deep learning');
+      expect(topicName('nasa missions'), 'NASA missions');
+      expect(topicName('state of the art'), 'State of the art');
+      expect(topicName('ios'), 'iOS');
+      expect(topicName('x'), 'X');
+      expect(topicName(''), '');
+      expect(recapTopics(['nasa', 'careers']), 'NASA and Careers');
+    });
+
     test('place on Today', () {
       expect(todayPlace(index: 1, total: 5), '2 of 5');
       expect(todayPlace(index: 5, total: 5, extra: true), 'One more');
+    });
+  });
+
+  group('messages', () {
+    testWidgets('Later can be undone or changed from its message',
+        (tester) async {
+      await setPhone(tester);
+      final taps = <String>[];
+      await tester.pumpWidget(MaterialApp(
+          scaffoldMessengerKey: messengerKey, home: const Scaffold()));
+      say('Back Fri 1 January · First card',
+          action: 'Undo',
+          onAction: () => taps.add('undo'),
+          more: 'Change',
+          onMore: () => taps.add('change'));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsOneWidget);
+      expect(find.text('Change'), findsOneWidget);
+      expect(tester.getSize(find.widgetWithText(TextButton, 'Undo')).height,
+          greaterThanOrEqualTo(48));
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(taps, ['undo']);
+      expect(find.text('Undo'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 

@@ -463,10 +463,42 @@ String recapLine(
   return read > 0 && seconds > 0 ? '$did · ${aboutMinutes(seconds)}' : did;
 }
 
+/// Names that are not written the way a plain word is.
+const _spelled = {
+  'nasa': 'NASA', 'isro': 'ISRO', 'html': 'HTML', 'json': 'JSON',
+  'http': 'HTTP', 'yaml': 'YAML', 'saas': 'SaaS', 'llms': 'LLMs',
+  'apis': 'APIs', 'ios': 'iOS', 'macos': 'macOS', 'iphone': 'iPhone',
+  'youtube': 'YouTube', 'github': 'GitHub', 'openai': 'OpenAI',
+  'chatgpt': 'ChatGPT', 'javascript': 'JavaScript',
+  'typescript': 'TypeScript', 'devops': 'DevOps', 'mlops': 'MLOps',
+};
+
+/// Short words that are initials wherever they stand in a topic.
+const _initials = {
+  'ai', 'ml', 'ui', 'ux', 'vr', 'ar', 'us', 'uk', 'eu', 'api', 'llm', 'sql',
+  'css', 'gpu', 'cpu', 'seo', 'nlp', 'rag', 'aws', 'diy',
+};
+
+/// "Cast iron" from "cast iron", "AI" from "ai", "NASA" from "nasa" and
+/// "AI agents" from "ai agents". The server stores topics in lower case.
+String topicName(String t) {
+  final words = t.trim().split(RegExp(r'\s+'));
+  if (words.length == 1 && words.first.isEmpty) return t;
+  final alone = words.length == 1;
+  return [
+    for (final (i, w) in words.indexed)
+      _spelled[w] ??
+          ((alone && w.length <= 3) || _initials.contains(w)
+              ? w.toUpperCase() // "AI", "X", "SQL"
+              : i == 0
+                  ? '${w[0].toUpperCase()}${w.substring(1)}'
+                  : w),
+  ].join(' ');
+}
+
 /// "Careers, AI and Thinking": the topics a day's cards were filed under.
 String recapTopics(List<String> topics) {
-  String name(String t) =>
-      t.length <= 3 ? t.toUpperCase() : '${t[0].toUpperCase()}${t.substring(1)}';
+  const name = topicName;
   final seen = <String>{};
   final list = [
     for (final t in topics)

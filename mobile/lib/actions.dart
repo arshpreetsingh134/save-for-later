@@ -11,30 +11,62 @@ import 'words.dart';
 /// from a card back to a list.
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
-void say(String text, {String? action, VoidCallback? onAction}) =>
-    _say(text, action: action, onAction: onAction);
+void say(String text,
+        {String? action,
+        VoidCallback? onAction,
+        String? more,
+        VoidCallback? onMore}) =>
+    _say(text, action: action, onAction: onAction, more: more, onMore: onMore);
 
-void _say(String text, {String? action, VoidCallback? onAction}) {
+void _say(String text,
+    {String? action, VoidCallback? onAction, String? more, VoidCallback? onMore}) {
   final messenger = messengerKey.currentState;
   final ctx = messengerKey.currentContext;
   if (messenger == null || ctx == null) return;
-  // The same message as showMessage in parts.dart, on the app's messenger.
-  messenger
-    ..clearSnackBars()
-    ..showSnackBar(SnackBar(
+  final persist = MediaQuery.accessibleNavigationOf(ctx);
+  messenger.clearSnackBars();
+  if (more == null) {
+    // The same message as showMessage in parts.dart, on the app's messenger.
+    messenger.showSnackBar(SnackBar(
       content: Text(text),
       duration: const Duration(seconds: 6),
-      persist: MediaQuery.accessibleNavigationOf(ctx),
+      persist: persist,
       action: action == null
           ? null
           : SnackBarAction(label: action, onPressed: onAction ?? () {}),
     ));
+    return;
+  }
+  // Two ways on from here, which the bar's own single action cannot hold.
+  final style = TextButton.styleFrom(
+      foregroundColor: Theme.of(ctx).snackBarTheme.actionTextColor,
+      minimumSize: const Size(48, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 10));
+  Widget button(String label, VoidCallback? onTap) => TextButton(
+      style: style,
+      onPressed: () {
+        messenger.hideCurrentSnackBar();
+        onTap?.call();
+      },
+      child: Text(label));
+  messenger.showSnackBar(SnackBar(
+    duration: const Duration(seconds: 6),
+    persist: persist,
+    padding: const EdgeInsetsDirectional.only(start: 16, end: 6),
+    content: Row(children: [
+      Expanded(child: Text(text)),
+      if (action != null) button(action, onAction),
+      button(more, onMore),
+    ]),
+  ));
 }
 
 enum Deal { done, later, archive, unread, unarchive, bringBack }
 
-/// Somewhere to say what just happened, with one way back. [say] is one.
-typedef Tell = void Function(String text, {String? action, VoidCallback? onAction});
+/// Somewhere to say what just happened, with one way back and, for Later,
+/// a second way on. [say] is one.
+typedef Tell = void Function(String text,
+    {String? action, VoidCallback? onAction, String? more, VoidCallback? onMore});
 
 /// What puts a card back exactly as it was.
 Map<String, dynamic> _restore(Item was) => {
@@ -47,7 +79,7 @@ Map<String, dynamic> _restore(Item was) => {
     };
 
 /// Done, Later, Archive and their opposites. Changes the screen at once,
-/// names the card in a message, and offers Undo (or Change, for Later).
+/// names the card in a message, and offers Undo (and Change, for Later).
 ///
 /// [tell] takes the message when a screen has a place of its own for it;
 /// otherwise it goes to the message at the bottom.
@@ -58,10 +90,12 @@ Future<void> deal(Item item, Deal what,
   final title = item.short;
   final undo = _restore(item);
   final why = {'why': ?item.why};
-  void offerUndo(String text) => say(text, action: 'Undo', onAction: () {
-        Hub.i.change(Hub.i.overlay(item), undo);
-        Events.log('undo', itemId: item.id, origin: origin, extra: why);
-      });
+  void takeBack() {
+    Hub.i.change(Hub.i.overlay(item), undo);
+    Events.log('undo', itemId: item.id, origin: origin, extra: why);
+  }
+
+  void offerUndo(String text) => say(text, action: 'Undo', onAction: takeBack);
   final action = switch (what) {
     Deal.done => 'done',
     Deal.later => 'later',
@@ -96,7 +130,9 @@ Future<void> deal(Item item, Deal what,
     case Deal.later:
       final day = until ?? DateTime(now.year, now.month, now.day + 7);
       await Hub.i.change(item, {'snooze_until': dayString(day)});
-      say('$title: back ${dayAndDate(day, now)}', action: 'Change', onAction: () {
+      // The date first: with two buttons beside it, the end of the line is cut.
+      say('Back ${dayAndDate(day, now)} · $title',
+          action: 'Undo', onAction: takeBack, more: 'Change', onMore: () {
         final ctx = messengerKey.currentContext;
         if (ctx != null) showLaterSheet(ctx, item, chosen: day, restore: undo);
       });

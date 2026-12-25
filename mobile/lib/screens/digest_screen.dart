@@ -22,7 +22,13 @@ import '../words.dart';
 import 'waiting_screen.dart';
 
 /// What was just done to a card, shown under the tally with its way back.
-typedef _Note = ({String text, String? action, VoidCallback? onAction});
+typedef _Note = ({
+  String text,
+  String? action,
+  VoidCallback? onAction,
+  String? more,
+  VoidCallback? onMore
+});
 
 /// Today: a small deck of cards, one of them on top, and an end.
 class DigestScreen extends StatefulWidget {
@@ -113,14 +119,21 @@ class DigestScreenState extends State<DigestScreen> {
 
   /// What a deal says. While there are cards left it is shown under the
   /// tally, where it covers nothing; after the last one, at the bottom.
-  void _tell(String text, {String? action, VoidCallback? onAction}) {
+  void _tell(String text,
+      {String? action, VoidCallback? onAction, String? more, VoidCallback? onMore}) {
     if (!mounted || _open.isEmpty) {
-      say(text, action: action, onAction: onAction);
+      say(text, action: action, onAction: onAction, more: more, onMore: onMore);
       return;
     }
     messengerKey.currentState?.clearSnackBars();
     _noteTimer?.cancel();
-    setState(() => _note = (text: text, action: action, onAction: onAction));
+    setState(() => _note = (
+          text: text,
+          action: action,
+          onAction: onAction,
+          more: more,
+          onMore: onMore
+        ));
     SemanticsService.sendAnnouncement(View.of(context), text, TextDirection.ltr);
     // With TalkBack on it stays until the next thing happens.
     if (!MediaQuery.accessibleNavigationOf(context)) {
@@ -273,14 +286,23 @@ class DigestScreenState extends State<DigestScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: t.bodyMedium?.copyWith(color: c.onSurface)),
               ),
-              if (note.action != null)
+              for (final (label, onTap) in [
+                if (note.action != null) (note.action!, note.onAction),
+                if (note.more != null) (note.more!, note.onMore),
+              ])
                 TextButton(
+                  // Two of them share the line with the card's name.
+                  style: note.more == null
+                      ? null
+                      : TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 10)),
                   onPressed: () {
                     _noteTimer?.cancel();
                     setState(() => _note = null);
-                    note.onAction?.call();
+                    onTap?.call();
                   },
-                  child: Text(note.action!),
+                  child: Text(label),
                 ),
             ]),
     );

@@ -22,11 +22,6 @@ IconData kindIcon(String type) => switch (type) {
 
 bool h24(BuildContext context) => MediaQuery.alwaysUse24HourFormatOf(context);
 
-/// "Cast iron" from "cast iron", and "AI" from "ai".
-String topicName(String t) => t.length <= 3
-    ? t.toUpperCase() // "AI", "X", "SQL"
-    : '${t[0].toUpperCase()}${t.substring(1)}';
-
 /// A stored picture in a fixed frame. While it loads, when there is none and
 /// when it can't be had, the frame shows a generated cover instead.
 class Pic extends StatelessWidget {
