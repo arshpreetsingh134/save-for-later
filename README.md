@@ -7,7 +7,14 @@ save into short AI digest cards, then brings them back five a day and answers qu
 citations. Your server, your data.
 
 > **Status:** a personal prototype. Android only, one user, no accounts, run on a machine you own.
-> It works for its author every day; it has not been packaged for anyone else yet.
+> It was built for its author's own use and has not been packaged for anyone else yet.
+
+| Today | A card | Library | Ask |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/today.png" width="200" alt="Today screen: a batch of cards with the next one open for Archive, Later, Done or Read"> | <img src="docs/screenshots/card.png" width="200" alt="A card made from an Instagram reel: gist, then key points each tagged with its source, a caption or a video timestamp"> | <img src="docs/screenshots/library.png" width="200" alt="Library screen listing saved X, Instagram and article cards, with a notice for a post that needs screenshots"> | <img src="docs/screenshots/search.png" width="200" alt="Search screen answering a question from a saved paper, with numbered citations"> |
+| Five cards a day, one at a time | Every point shows where it came from | Everything you saved, by recency or topic | Answers from your own cards, with citations |
+
+Screenshots are from the release build on an Android emulator, showing real saved items.
 
 ## Why
 

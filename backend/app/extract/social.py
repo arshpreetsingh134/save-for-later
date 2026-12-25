@@ -202,7 +202,11 @@ def tweet(item):
     if not main:
         raise NeedsCapture(f"X download failed: {proc.stderr.strip()[-400:] or 'the post was not returned'}")
     handle = (main.get("author") or {}).get("name")
-    thread = sorted((t for t in tweets.values() if (t.get("author") or {}).get("name") == handle),
+    # The thread is the author's posts that start it or reply to the author;
+    # the author's replies to other people are conversation, not the thread.
+    thread = sorted((t for t in tweets.values()
+                     if (t.get("author") or {}).get("name") == handle
+                     and (t["tweet_id"] == target or t.get("reply_to") in (None, handle))),
                     key=lambda t: t["tweet_id"])
     keep = {t["tweet_id"] for t in thread}
     # One row per post, so a point can say which post of the thread it came from.
