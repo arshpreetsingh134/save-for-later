@@ -348,4 +348,5 @@ research behind it is in [`reports/`](reports/).
 
 ## License
 
-No license has been chosen yet. Until one is added, all rights are reserved by the author.
+[MIT](LICENSE). The bundled fonts and the third-party tools it runs (yt-dlp, gallery-dl, ffmpeg and
+others) keep their own licenses.
