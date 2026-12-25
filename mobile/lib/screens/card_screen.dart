@@ -1,3 +1,5 @@
+import 'package:animations/animations.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -6,9 +8,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../actions.dart';
 import '../api.dart';
+import '../cover.dart';
 import '../events.dart';
 import '../hub.dart';
+import '../ink.dart';
 import '../models.dart';
+import '../motion.dart';
+import '../open.dart';
 import '../parts.dart';
 import '../settings.dart';
 import '../tally.dart';
@@ -58,8 +64,9 @@ String _originalLabel(String type) => switch (type) {
       _ => 'Open the original',
     };
 
-/// An open card: the gist, steps and points with their sources, then the
-/// original on its own ground, and one bar of four.
+/// An open card: its cover, the gist as a lead, steps to tick off and points
+/// with their sources, then the original on its own ground, and one bar of
+/// four with Done as the thing to press.
 class CardScreen extends StatefulWidget {
   final Item? item;
   final String? itemId;
@@ -85,9 +92,17 @@ class CardScreen extends StatefulWidget {
 
 class _CardScreenState extends State<CardScreen> {
   final _api = Api();
-  final _scroll = ScrollController();
-  final _sourceKey = GlobalKey();
-  final _videoKey = GlobalKey<StoredVideoState>();
+  late ScrollController _scroll = _newScroll();
+  final _oldScrolls = <ScrollController>[];
+
+  /// How far down the card the reader is, 0 to 1: the thin line under the bar.
+  final _read = ValueNotifier<double>(0);
+  var _sourceKey = GlobalKey();
+  var _videoKey = GlobalKey<StoredVideoState>();
+
+  /// Steps ticked off while reading. A reading aid: nothing is stored.
+  final _ticked = <int>{};
+  bool _finishing = false;
   late String _id = widget.item?.id ?? widget.itemId!;
   Item? _item;
   bool _loadingDetails = false;
@@ -110,7 +125,21 @@ class _CardScreenState extends State<CardScreen> {
   void dispose() {
     Hub.i.removeListener(_changed);
     _scroll.dispose();
+    for (final c in _oldScrolls) {
+      c.dispose();
+    }
+    _read.dispose();
     super.dispose();
+  }
+
+  ScrollController _newScroll() {
+    final c = ScrollController();
+    c.addListener(() {
+      if (c != _scroll || !c.hasClients) return;
+      final max = c.position.maxScrollExtent;
+      _read.value = max <= 0 ? 0 : (c.offset / max).clamp(0.0, 1.0);
+    });
+    return c;
   }
 
   void _changed() {
@@ -120,7 +149,7 @@ class _CardScreenState extends State<CardScreen> {
   /// The freshest copy: today's five carry their text, and changes that are
   /// waiting to be sent are laid over.
   Item? get _current {
-    final today = Hub.i.today.where((i) => i.id == _id);
+    final today = Hub.i.todayAll.where((i) => i.id == _id);
     final base = today.isNotEmpty && (_item == null || !_item!.hasDetails)
         ? today.first
         : _item;
@@ -169,9 +198,17 @@ class _CardScreenState extends State<CardScreen> {
     final stays = what == Deal.unread || what == Deal.bringBack;
     await deal(item, what);
     // (the action itself is logged in deal, with origin "card")
+    if (what == Deal.done && mounted && !Motion.reduced(context)) {
+      // Long enough to see the tick draw.
+      await Future.delayed(const Duration(milliseconds: 400));
+    }
     if (!mounted || stays) return;
     if (widget.fromToday) {
-      final next = Hub.i.today.where((i) => !i.isDealtWith && i.id != _id);
+      // A list, not a lazy view: the test below reads `_id`, which is about
+      // to change.
+      final next = Hub.i.todayAll
+          .where((i) => !i.isDealtWith && i.id != _id)
+          .toList();
       if (next.isNotEmpty) {
         Events.log('open', itemId: next.first.id, origin: 'card');
         setState(() {
@@ -179,14 +216,32 @@ class _CardScreenState extends State<CardScreen> {
           _item = next.first;
           _openQuotes.clear();
           _openTexts.clear();
+          _ticked.clear();
           _close = null;
+          // The page that is leaving keeps the old ones while it slides out.
+          _oldScrolls.add(_scroll);
+          _scroll = _newScroll();
+          _read.value = 0;
+          _sourceKey = GlobalKey();
+          _videoKey = GlobalKey<StoredVideoState>();
         });
-        if (_scroll.hasClients) _scroll.jumpTo(0);
         _load();
         return;
       }
     }
     Navigator.of(context).pop();
+  }
+
+  /// Done: the button's label becomes a tick drawing itself, and then the
+  /// card makes way for the next one.
+  Future<void> _done() async {
+    if (_finishing) return;
+    setState(() => _finishing = true);
+    try {
+      await _deal(Deal.done);
+    } finally {
+      if (mounted) setState(() => _finishing = false);
+    }
   }
 
   Future<void> _openUrl(Uri uri) async {
@@ -448,10 +503,11 @@ class _CardScreenState extends State<CardScreen> {
     final c = context.colors;
     final g = _groupFor(item, src.contentLabel);
     return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+      margin: const EdgeInsets.fromLTRB(54, 0, 20, 10),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 2),
       decoration: BoxDecoration(
-          color: c.surfaceContainerHigh, borderRadius: BorderRadius.circular(12)),
+          color: c.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(Corners.button)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('“${src.quote}”', style: context.text.bodyMedium),
         if (g != null)
@@ -580,90 +636,169 @@ class _CardScreenState extends State<CardScreen> {
     // Not a card yet: the page that says what to do about it.
     if (!item.isReady && item.card == null) return WaitingScreen(item: item);
 
-    final today = Hub.i.today;
-    final inToday = today.any((i) => i.id == item.id);
-    final dealt = today.where((i) => i.isDealtWith).length;
+    final c = context.colors;
+    final batch = Hub.i.today;
+    final extra = Hub.i.extras.any((i) => i.id == item.id);
+    final inToday = extra || batch.any((i) => i.id == item.id);
+    final dealt = batch.where((i) => i.isDealtWith).length;
+    final still = Motion.reduced(context);
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        leading: IconButton(
-          tooltip: widget.fromToday ? 'Back to Today' : 'Back',
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: !inToday
-            ? null
-            : Row(children: [
-                Tally(total: today.length, done: dealt, height: 26),
-                if (!item.isDealtWith) ...[
-                  const SizedBox(width: 10),
-                  Text('${dealt + 1} of ${today.length}',
-                      style: context.text.labelLarge
-                          ?.copyWith(color: context.colors.onSurfaceVariant)),
-                ],
-              ]),
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: 'More actions',
-            icon: const Icon(Icons.more_vert),
-            onSelected: _menu,
-            itemBuilder: (c) {
-              PopupMenuItem<String> row(String v, IconData icon, String label,
-                      {Color? color}) =>
-                  PopupMenuItem(
-                    value: v,
-                    height: 52,
-                    child: Row(children: [
-                      Icon(icon, size: 22, color: color ?? c.colors.onSurfaceVariant),
-                      const SizedBox(width: 14),
-                      Text(label,
-                          style: c.text.bodyLarge?.copyWith(color: color)),
-                    ]),
-                  );
-              return [
-                row('topics', Icons.sell_outlined, 'Edit topics'),
-                row('collection', Icons.folder_outlined, 'Add to a collection'),
-                if (item.sourceUrl != null)
-                  row('share', Icons.share_outlined, 'Share the original'),
-                row('export', Icons.download_outlined, 'Export as Markdown'),
-                row('again', Icons.refresh, 'Make this card again'),
-                const PopupMenuDivider(),
-                row('delete', Icons.delete_outline, 'Delete',
-                    color: c.colors.error),
-              ];
-            },
-          ),
-        ],
-      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 600),
-          child: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Durations.short3
-                : Durations.medium2,
-            switchInCurve: Easing.emphasizedDecelerate,
-            transitionBuilder: (child, a) => FadeTransition(
-              opacity: a,
-              child: SlideTransition(
-                position: Tween(
-                        begin: MediaQuery.disableAnimationsOf(context)
-                            ? Offset.zero
-                            : const Offset(0.08, 0),
-                        end: Offset.zero)
-                    .animate(a),
-                child: child,
-              ),
-            ),
-            layoutBuilder: (current, _) => current ?? const SizedBox(),
+          // The next card of the day comes in from the side.
+          child: PageTransitionSwitcher(
+            duration: still ? Motion.fast : Motion.slow,
+            transitionBuilder: (child, a, b) => still
+                ? FadeTransition(opacity: a, child: child)
+                : SharedAxisTransition(
+                    animation: a,
+                    secondaryAnimation: b,
+                    transitionType: SharedAxisTransitionType.horizontal,
+                    fillColor: c.surface,
+                    child: child),
             child: KeyedSubtree(
               key: ValueKey(item.id),
-              child: item.sourceType == 'note' ? _note(item) : _page(item),
+              child: _scrolling(item,
+                  place: !inToday || item.isDealtWith
+                      ? null
+                      : todayPlace(
+                          index: dealt, total: batch.length, extra: extra),
+                  tally: inToday ? (batch.length, dealt) : null),
             ),
           ),
         ),
       ),
       bottomNavigationBar: _bar(item),
+    );
+  }
+
+  /// A round button that reads on any cover.
+  ButtonStyle _onCover() => IconButton.styleFrom(
+        backgroundColor: context.colors.surface.withValues(alpha: 0.9),
+        foregroundColor: context.colors.onSurface,
+        fixedSize: const Size(40, 40),
+        minimumSize: const Size(40, 40),
+        tapTargetSize: MaterialTapTargetSize.padded,
+      );
+
+  /// The page: a cover that folds away into the bar, then the card.
+  Widget _scrolling(Item item, {String? place, (int, int)? tally}) {
+    final c = context.colors;
+    final large = largeText(context);
+    final scroll = _scroll;
+    return CustomScrollView(
+      controller: scroll,
+      slivers: [
+        SliverAppBar(
+          pinned: true,
+          stretch: true,
+          expandedHeight: large ? 148 : 228,
+          backgroundColor: c.surface,
+          surfaceTintColor: Colors.transparent,
+          titleSpacing: 4,
+          leading: Center(
+            child: IconButton(
+              style: _onCover(),
+              tooltip: widget.fromToday ? 'Back to Today' : 'Back',
+              icon: const Icon(Icons.arrow_back_rounded, size: 22),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ),
+          title: tally == null
+              ? null
+              : Container(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(
+                      color: c.surface.withValues(alpha: 0.9),
+                      borderRadius: BorderRadius.circular(99)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Tally(total: tally.$1, done: tally.$2, height: 20),
+                    if (place != null) ...[
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(place,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.text.labelLarge?.tnum
+                                .copyWith(color: c.onSurfaceVariant)),
+                      ),
+                    ],
+                  ]),
+                ),
+          actions: [
+            PopupMenuButton<String>(
+              tooltip: 'More actions',
+              style: _onCover(),
+              icon: const Icon(Icons.more_vert_rounded, size: 22),
+              onSelected: _menu,
+              itemBuilder: (c) {
+                PopupMenuItem<String> row(String v, IconData icon, String label,
+                        {Color? color}) =>
+                    PopupMenuItem(
+                      value: v,
+                      height: 52,
+                      child: Row(children: [
+                        Icon(icon, size: 22, color: color ?? c.colors.onSurfaceVariant),
+                        const SizedBox(width: 14),
+                        Text(label,
+                            style: c.text.bodyLarge?.copyWith(color: color)),
+                      ]),
+                    );
+                return [
+                  row('topics', Icons.sell_outlined, 'Edit topics'),
+                  row('collection', Icons.folder_outlined, 'Add to a collection'),
+                  if (item.sourceUrl != null)
+                    row('share', Icons.share_outlined, 'Share the original'),
+                  row('export', Icons.download_outlined, 'Export as Markdown'),
+                  row('again', Icons.refresh_rounded, 'Make this card again'),
+                  const PopupMenuDivider(),
+                  row('delete', Icons.delete_outline_rounded, 'Delete',
+                      color: c.colors.error),
+                ];
+              },
+            ),
+            const SizedBox(width: 4),
+          ],
+          flexibleSpace: FlexibleSpaceBar(
+            collapseMode: CollapseMode.parallax,
+            stretchModes: const [StretchMode.zoomBackground],
+            background: Cover.of(item,
+                w: 320,
+                radius: 0,
+                framed: true,
+                framePadding: EdgeInsets.fromLTRB(
+                    64, MediaQuery.paddingOf(context).top + 10, 64, 14)),
+          ),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(3),
+            child: ExcludeSemantics(
+              child: ValueListenableBuilder<double>(
+                valueListenable: _read,
+                builder: (context, v, _) => Align(
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: scroll == _scroll ? v : 0,
+                    child: Container(
+                      height: 3,
+                      decoration: BoxDecoration(
+                          color: c.primary,
+                          borderRadius: const BorderRadius.horizontal(
+                              right: Radius.circular(2))),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: item.sourceType == 'note' ? _note(item) : _page(item)),
+        ),
+      ],
     );
   }
 
@@ -685,37 +820,20 @@ class _CardScreenState extends State<CardScreen> {
         readTime(item.card!.readTimeS),
       if (item.isArchived) 'Archived',
     ].join(' · ');
-    final size = largeText(context) || item.thumbnailAssetId == null
-        ? null
-        : pictureSize(item.sourceType, open: true);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            KindLine(item.sourceType, line),
-            const SizedBox(height: 6),
-            Semantics(
-                header: true,
-                child: Text(item.displayTitle, style: t.headlineSmall)),
-          ]),
-        ),
-        if (size != null) ...[
-          const SizedBox(width: 14),
-          Pic(
-              assetId: item.thumbnailAssetId,
-              w: 320,
-              width: size.width,
-              height: size.height,
-              corner: 14,
-              kind: item.sourceType),
-        ],
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        KindLine(item.sourceType, line),
+        const SizedBox(height: 8),
+        Semantics(
+            header: true,
+            child: Text(item.displayTitle, style: t.headlineMedium)),
       ]),
     );
   }
 
   Widget _heading(String text, [String? hint]) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 4),
+        padding: const EdgeInsets.fromLTRB(20, 32, 20, 2),
         child: Row(crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic, children: [
           Expanded(
@@ -742,7 +860,7 @@ class _CardScreenState extends State<CardScreen> {
     return null;
   }
 
-  Widget _page(Item item) {
+  List<Widget> _page(Item item) {
     final c = context.colors;
     final t = context.text;
     final card = item.card;
@@ -750,11 +868,16 @@ class _CardScreenState extends State<CardScreen> {
     final hint = _hint(item);
     final now = DateTime.now();
     final again = item.isPending;
+    final still = Motion.reduced(context);
+    void toSource() {
+      final ctx = _sourceKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx,
+            duration: still ? Motion.fast : Motion.slow, curve: Motion.enter);
+      }
+    }
 
-    return ListView(
-      controller: _scroll,
-      padding: EdgeInsets.zero,
-      children: [
+    return [
         _titleArea(item),
         if (built != null)
           Align(
@@ -763,13 +886,9 @@ class _CardScreenState extends State<CardScreen> {
               button: true,
               label: 'Built from $built. Jump to the source',
               excludeSemantics: true,
+              onTap: toSource,
               child: InkWell(
-                onTap: () {
-                  final ctx = _sourceKey.currentContext;
-                  if (ctx != null) {
-                    Scrollable.ensureVisible(ctx, duration: Durations.medium2);
-                  }
-                },
+                onTap: toSource,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 48),
                   child: Padding(
@@ -825,7 +944,7 @@ class _CardScreenState extends State<CardScreen> {
           )),
         if (card != null) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
             child: Text(card.gist, style: SflText.gist),
           ),
           if (card.steps.isNotEmpty) ...[
@@ -840,6 +959,7 @@ class _CardScreenState extends State<CardScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: PointRow(
                     text: p.text,
+                    number: k + 1,
                     first: k == 0,
                     tag: _tag(item, p.src, k, step: false)),
               ),
@@ -848,10 +968,9 @@ class _CardScreenState extends State<CardScreen> {
             ],
           ],
         ],
-        const SizedBox(height: 28),
+        const SizedBox(height: 32),
         _source(item),
-      ],
-    );
+      ];
   }
 
   Widget _pad(Widget child) => Padding(
@@ -887,27 +1006,60 @@ class _CardScreenState extends State<CardScreen> {
       final tag = _tag(item, src, k, step: true);
       if (tag != null) side = tag(Alignment.centerRight);
     }
+    final ticked = _ticked.contains(k);
+    void tick() {
+      HapticFeedback.selectionClick();
+      setState(() => ticked ? _ticked.remove(k) : _ticked.add(k));
+    }
+
     return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 11, 20, 11),
-        child: Semantics(
-          label: 'Step ${k + 1} of ${item.card!.steps.length}',
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-              width: 28,
-              height: 28,
-              alignment: Alignment.center,
-              decoration:
-                  BoxDecoration(color: c.onSurface, shape: BoxShape.circle),
-              child: ExcludeSemantics(
-                child: Text('${k + 1}',
-                    style: context.text.labelLarge?.copyWith(color: c.surface)),
+      Semantics(
+        label: 'Step ${k + 1} of ${item.card!.steps.length}',
+        checked: ticked,
+        onTap: tick,
+        child: InkWell(
+          onTap: tick,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              // A box to tick, with the step's number until it is.
+              AnimatedContainer(
+                duration: Motion.of(context, Motion.base),
+                curve: Motion.enter,
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                    color: ticked ? c.primary : Colors.transparent,
+                    border: Border.all(
+                        color: ticked ? c.primary : c.outline, width: 1.5),
+                    borderRadius: BorderRadius.circular(9)),
+                child: ExcludeSemantics(
+                  child: ticked
+                      ? InkCheck(
+                          key: const ValueKey('tick'),
+                          size: 18,
+                          color: c.onPrimary)
+                      : Text('${k + 1}',
+                          style: context.text.labelMedium?.tnum
+                              .copyWith(color: c.onSurfaceVariant)),
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(child: Text(text, style: context.text.bodyLarge)),
-            if (side != null) ...[const SizedBox(width: 12), side],
-          ]),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: AnimatedDefaultTextStyle(
+                    duration: Motion.of(context, Motion.base),
+                    style: context.text.bodyLarge!.copyWith(
+                        color: ticked ? c.onSurfaceVariant : c.onSurface),
+                    child: Text(text),
+                  ),
+                ),
+              ),
+              if (side != null) ...[const SizedBox(width: 12), side],
+            ]),
+          ),
         ),
       ),
       if (_openQuotes.contains(-k - 1) && src?.quote != null)
@@ -941,8 +1093,8 @@ class _CardScreenState extends State<CardScreen> {
       key: _sourceKey,
       decoration: BoxDecoration(
           color: c.surfaceContainer,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24))),
-      padding: const EdgeInsets.fromLTRB(0, 22, 0, 18),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28))),
+      padding: const EdgeInsets.fromLTRB(0, 24, 0, 24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -977,8 +1129,8 @@ class _CardScreenState extends State<CardScreen> {
                         height: 60,
                         decoration: const BoxDecoration(
                             color: Colors.white, shape: BoxShape.circle),
-                        child: const Icon(Icons.play_arrow,
-                            size: 32, color: Color(0xFF161A26)),
+                        child: const Icon(Icons.play_arrow_rounded,
+                            size: 32, color: Stone.s900),
                       ),
                       if (item.durationS != null)
                         Positioned(
@@ -988,12 +1140,12 @@ class _CardScreenState extends State<CardScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
-                                color: const Color(0xE60B0D14),
-                                borderRadius: BorderRadius.circular(6)),
+                                color: const Color(0xE60C0A09),
+                                borderRadius: BorderRadius.circular(99)),
                             child: Text(
                                 '${item.durationS! ~/ 60}:${(item.durationS! % 60).toString().padLeft(2, '0')}',
-                                style: t.labelSmall
-                                    ?.copyWith(color: const Color(0xFFF1F3FA))),
+                                style: t.labelSmall?.tnum
+                                    .copyWith(color: Stone.s100)),
                           ),
                         ),
                     ]),
@@ -1068,10 +1220,7 @@ class _CardScreenState extends State<CardScreen> {
                       'The full text is on your server. It opens when you’re back online.',
                       style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
                 ),
-        for (final (k, g) in groups.indexed) ...[
-          if (k > 0) const Divider(indent: 20, endIndent: 20),
-          _textRow(item, g),
-        ],
+        for (final g in groups) _textRow(item, g),
         if (item.sourceUrl != null || pdf.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
@@ -1092,9 +1241,13 @@ class _CardScreenState extends State<CardScreen> {
               for (final tag in item.tags)
                 ActionChip(
                   label: Text(topicName(tag)),
-                  backgroundColor:
-                      tag == item.topic ? c.secondaryContainer : null,
-                  side: tag == item.topic ? BorderSide.none : null,
+                  backgroundColor: tag == item.topic
+                      ? c.primaryContainer
+                      : c.surfaceContainerHighest,
+                  labelStyle: SflText.chip.copyWith(
+                      color: tag == item.topic
+                          ? c.onPrimaryContainer
+                          : c.onSurface),
                   onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => TopicScreen(topic: tag))),
                 ),
@@ -1109,6 +1262,7 @@ class _CardScreenState extends State<CardScreen> {
               for (final col in item.collections)
                 ActionChip(
                   avatar: const Icon(Icons.folder_outlined, size: 18),
+                  backgroundColor: c.surfaceContainerHighest,
                   label: Text(col.name),
                   onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => TopicScreen(collection: col))),
@@ -1151,7 +1305,8 @@ class _CardScreenState extends State<CardScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(children: [
               Expanded(child: Text(g.name, style: t.titleMedium)),
-              Text(size, style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+              Text(size,
+                  style: t.bodySmall?.tnum.copyWith(color: c.onSurfaceVariant)),
               const SizedBox(width: 6),
               Icon(
                   short
@@ -1176,10 +1331,10 @@ class _CardScreenState extends State<CardScreen> {
   }
 
   // C8
-  Widget _note(Item item) {
+  List<Widget> _note(Item item) {
     final t = context.text;
     final text = item.contents.map((c) => c.text).join('\n\n');
-    return ListView(controller: _scroll, padding: const EdgeInsets.only(bottom: 24), children: [
+    return [
       _titleArea(item),
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
@@ -1190,7 +1345,6 @@ class _CardScreenState extends State<CardScreen> {
                 : Text(item.card?.gist ?? '', style: SflText.gist),
       ),
       if (item.tags.isNotEmpty) ...[
-        const Divider(indent: 20, endIndent: 20),
         const ListHeading('Topics'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1211,16 +1365,15 @@ class _CardScreenState extends State<CardScreen> {
           CardRow(
               item: i,
               date: 'list',
-              onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => CardScreen(item: i)))),
+              onOpen: (row) => openCard(row, item: i, from: row)),
       ],
       Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
         child: Text('Your words, as you wrote them.',
             style: t.bodySmall
                 ?.copyWith(color: context.colors.onSurfaceVariant)),
       ),
-    ]);
+    ];
   }
 
   Widget _bar(Item item) {
@@ -1249,22 +1402,50 @@ class _CardScreenState extends State<CardScreen> {
       IconOver(
           icon: Icons.schedule, label: 'Later', onTap: () => _deal(Deal.later)),
     ];
-    final main = item.isRead
+    final main = item.isRead && !_finishing
         ? FilledButton.tonal(
             style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
             onPressed: () => _deal(Deal.unread),
             child: const Text('Mark unread'))
-        : FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
-            onPressed: () => _deal(Deal.done),
-            icon: const Icon(Icons.check, size: 20),
-            label: const Text('Done'));
-    return Material(
-      color: c.surfaceContainer,
-      shape: Border(top: BorderSide(color: c.outlineVariant)),
+        : Semantics(
+            button: true,
+            label: 'Done',
+            excludeSemantics: true,
+            onTap: _done,
+            child: FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+              onPressed: _done,
+              // The label gives way to a tick that draws itself.
+              child: AnimatedSwitcher(
+                duration: Motion.of(context, Motion.fast),
+                child: _finishing
+                    ? InkCheck(
+                        key: const ValueKey('done'),
+                        size: 26,
+                        stroke: 2.8,
+                        color: c.onPrimary)
+                    : const Row(
+                        key: ValueKey('label'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                            Icon(Icons.check_rounded, size: 20),
+                            SizedBox(width: 8),
+                            Text('Done'),
+                          ]),
+              ),
+            ),
+          );
+    return DecoratedBox(
+      decoration: BoxDecoration(color: context.sfl.card, boxShadow: [
+        BoxShadow(
+            color: Color.fromRGBO(28, 25, 23,
+                Theme.of(context).brightness == Brightness.dark ? 0.5 : 0.07),
+            blurRadius: 16,
+            offset: const Offset(0, -4)),
+      ]),
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+          padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
           child: largeText(context)
               ? Column(mainAxisSize: MainAxisSize.min, children: [
                   Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: buttons),
@@ -1272,8 +1453,8 @@ class _CardScreenState extends State<CardScreen> {
                   SizedBox(width: double.infinity, child: main),
                 ])
               : Row(children: [
-                  for (final b in buttons) ...[b, const SizedBox(width: 4)],
-                  const SizedBox(width: 4),
+                  for (final b in buttons) ...[b, const SizedBox(width: 2)],
+                  const SizedBox(width: 8),
                   Expanded(child: main),
                 ]),
         ),

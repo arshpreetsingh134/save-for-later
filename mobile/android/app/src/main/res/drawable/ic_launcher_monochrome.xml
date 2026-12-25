@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icons: the same strokes; Android supplies the colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:pathData="M34.75,37.2 L32.65,70.8 M47.35,35.8 L46.65,72.2 M59.95,37.2 L60.65,70.8 M73.95,35.8 L74.3,72.2 M28.1,64.5 L79.9,43.5"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="4.9"
+        android:strokeLineCap="round" />
+</vector>

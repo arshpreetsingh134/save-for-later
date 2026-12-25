@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../cache.dart';
+import '../motion.dart';
+import '../tally.dart';
 import '../theme.dart';
 
 /// One picture to look at, and what on the card it backs up.
@@ -14,10 +16,10 @@ class ViewerPicture {
   ViewerPicture(this.assetId, [this.backs = const []]);
 }
 
-const _bg = Color(0xFF0B0D14);
-const _fg = Color(0xFFF1F3FA);
-const _accent = Color(0xFFBAC4FF);
-const _button = Color(0xFF1C212E);
+const _bg = Stone.s950;
+const _fg = Stone.s100;
+const _accent = Indigo.i300;
+const _button = Stone.s800;
 
 /// Checking a slide or screenshot against the card. Always dark.
 class ViewerScreen extends StatefulWidget {
@@ -54,7 +56,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
   }
 
   void _go(int to) => _pages.animateToPage(to,
-      duration: Durations.medium2, curve: Easing.standard);
+      duration: Motion.of(context, Motion.base), curve: Motion.enter);
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +69,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
           style: IconButton.styleFrom(
               backgroundColor: _button,
               foregroundColor: _fg,
-              disabledForegroundColor: const Color(0xFF434B62),
+              disabledForegroundColor: Stone.s500,
               disabledBackgroundColor: _button,
               fixedSize: const Size(56, 56)),
           icon: Icon(icon),
@@ -135,11 +137,8 @@ class _ViewerScreenState extends State<ViewerScreen> {
                                           textAlign: TextAlign.center,
                                           style: context.text.bodyMedium
                                               ?.copyWith(color: _fg))
-                                      : const SizedBox(
-                                          width: 28,
-                                          height: 28,
-                                          child: CircularProgressIndicator(
-                                              color: _accent, strokeWidth: 3)),
+                                      : const InkLoader(
+                                          size: 24, color: _accent),
                             ),
                           ),
                         ),
@@ -184,7 +183,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                                 children: [
                                   for (var i = 0; i < n; i++)
                                     AnimatedContainer(
-                                      duration: Durations.short4,
+                                      duration: Motion.of(context, Motion.base),
                                       margin: const EdgeInsets.symmetric(
                                           horizontal: 3),
                                       width: i == _at ? 22 : 8,
@@ -192,7 +191,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                                       decoration: BoxDecoration(
                                           color: i == _at
                                               ? _accent
-                                              : const Color(0xFF434B62),
+                                              : Stone.s700,
                                           borderRadius:
                                               BorderRadius.circular(4)),
                                     ),

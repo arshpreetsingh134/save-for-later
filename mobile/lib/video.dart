@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import 'tally.dart';
 import 'theme.dart';
 
 /// Plays a video stored on the server. Nothing is fetched until the person
@@ -90,7 +91,14 @@ class StoredVideoState extends State<StoredVideo> {
             child: Stack(alignment: Alignment.center, children: [
               widget.poster ?? const SizedBox(height: 160, width: double.infinity),
               if (_loading)
-                const CircularProgressIndicator()
+                Container(
+                  width: 48,
+                  height: 48,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                      color: Colors.white, shape: BoxShape.circle),
+                  child: const InkLoader(size: 18, color: Color(0xFF4F46E5)),
+                )
               else
                 Semantics(
                   button: true,
@@ -102,7 +110,7 @@ class StoredVideoState extends State<StoredVideo> {
                         color: Colors.white, shape: BoxShape.circle),
                     child: Icon(
                         _error == null ? Icons.play_arrow : Icons.refresh,
-                        color: const Color(0xFF161A26)),
+                        color: const Color(0xFF1C1917)),
                   ),
                 ),
               if (_error != null)
@@ -113,12 +121,12 @@ class StoredVideoState extends State<StoredVideo> {
                   child: Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                        color: const Color(0xE6242938),
+                        color: const Color(0xE61C1917),
                         borderRadius: BorderRadius.circular(8)),
                     child: Text(_error!,
                         textAlign: TextAlign.center,
                         style: context.text.bodySmall
-                            ?.copyWith(color: const Color(0xFFF1F3FA))),
+                            ?.copyWith(color: const Color(0xFFF5F5F4))),
                   ),
                 ),
             ]),
@@ -130,7 +138,7 @@ class StoredVideoState extends State<StoredVideo> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: ColoredBox(
-        color: const Color(0xFF0B0D14),
+        color: const Color(0xFF0C0A09),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: widget.maxHeight),
@@ -150,7 +158,7 @@ class StoredVideoState extends State<StoredVideo> {
           Row(children: [
             IconButton(
               tooltip: playing ? 'Pause' : 'Play',
-              color: const Color(0xFFF1F3FA),
+              color: const Color(0xFFF5F5F4),
               icon: Icon(playing ? Icons.pause : Icons.play_arrow),
               onPressed: () => playing ? c.pause() : c.play(),
             ),
@@ -158,9 +166,9 @@ class StoredVideoState extends State<StoredVideo> {
               child: VideoProgressIndicator(c,
                   allowScrubbing: true,
                   colors: VideoProgressColors(
-                      playedColor: const Color(0xFFBAC4FF),
-                      bufferedColor: const Color(0xFF434B62),
-                      backgroundColor: const Color(0xFF252B3A)),
+                      playedColor: const Color(0xFFA5B4FC),
+                      bufferedColor: const Color(0xFF57534E),
+                      backgroundColor: const Color(0xFF292524)),
                   padding: const EdgeInsets.symmetric(vertical: 20)),
             ),
             Padding(
@@ -168,7 +176,7 @@ class StoredVideoState extends State<StoredVideo> {
               child: Text(
                   '${_mmss(c.value.position)} / ${_mmss(c.value.duration)}',
                   style: context.text.labelSmall
-                      ?.copyWith(color: const Color(0xFFC9CFE0))),
+                      ?.tnum.copyWith(color: const Color(0xFFD6D3D1))),
             ),
           ]),
         ]),

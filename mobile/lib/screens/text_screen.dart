@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import '../motion.dart';
 import '../theme.dart';
 import '../words.dart';
 
@@ -96,7 +97,9 @@ class _TextScreenState extends State<TextScreen> {
       if (ctx != null) {
         if (!ctx.mounted) return;
         await Scrollable.ensureVisible(ctx,
-            alignment: 0.2, duration: Durations.medium2);
+            alignment: 0.2,
+            duration: Motion.of(ctx, Motion.slow),
+            curve: Motion.enter);
         return;
       }
       if (!_scroll.hasClients) return;
@@ -134,20 +137,33 @@ class _TextScreenState extends State<TextScreen> {
           if (widget.onOpenOriginal != null)
             IconButton(
                 tooltip: 'Open original',
-                icon: const Icon(Icons.open_in_new),
+                icon: const Icon(Icons.open_in_new_rounded),
                 onPressed: widget.onOpenOriginal),
         ],
       ),
+      // What this text backs up, on a sheet of its own that floats over it.
       bottomNavigationBar: widget.backs == null
           ? null
-          : Material(
-              color: c.surfaceContainer,
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                  color: context.sfl.sheet,
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(24)),
+                  boxShadow: context.sfl.shadow),
               child: SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
                   child: Row(children: [
                     ExcludeSemantics(
-                        child: Icon(Icons.format_quote, color: c.primary)),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                            color: c.primaryContainer, shape: BoxShape.circle),
+                        child: Icon(Icons.format_quote_rounded,
+                            size: 18, color: c.onPrimaryContainer),
+                      ),
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                         child: Text(widget.backs!, style: t.bodyMedium)),
@@ -159,39 +175,48 @@ class _TextScreenState extends State<TextScreen> {
               ),
             ),
       body: SelectionArea(
-        child: ListView.builder(
-          controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
-          itemCount: _rows.length + 1,
-          itemBuilder: (_, i) {
-            if (i == 0) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                    '${widget.from} ${words == 1 ? '1 word' : '${_thousands(words)} words'}.',
-                    style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
-              );
-            }
-            final r = _rows[i - 1];
-            return Column(
-                key: i - 1 == _targetIndex ? _target : null,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (r.heading != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 18),
-                      child: Semantics(
-                          header: true,
-                          child: Text(r.heading!, style: t.titleSmall)),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: r.from >= 0 && r.to > r.from
-                        ? _marked(r.text, r.from, r.to, locale)
-                        : Text(r.text, locale: locale, style: t.bodyLarge),
-                  ),
-                ]);
-          },
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: ListView.builder(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 48),
+              itemCount: _rows.length + 1,
+              itemBuilder: (_, i) {
+                if (i == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                        '${widget.from} ${words == 1 ? '1 word' : '${_thousands(words)} words'}.',
+                        style: t.bodyMedium?.tnum
+                            .copyWith(color: c.onSurfaceVariant)),
+                  );
+                }
+                final r = _rows[i - 1];
+                final marked = r.from >= 0 && r.to > r.from;
+                return Column(
+                    key: i - 1 == _targetIndex ? _target : null,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (r.heading != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 28),
+                          child: Semantics(
+                              header: true,
+                              child: Text(r.heading!,
+                                  style: t.titleSmall?.tnum
+                                      .copyWith(color: c.onSurfaceVariant))),
+                        ),
+                      Padding(
+                        padding: EdgeInsets.only(top: r.heading != null ? 8 : 16),
+                        child: marked
+                            ? _marked(r.text, r.from, r.to, locale)
+                            : Text(r.text, locale: locale, style: t.bodyLarge),
+                      ),
+                    ]);
+              },
+            ),
+          ),
         ),
       ),
     );
@@ -226,20 +251,35 @@ class _TextScreenState extends State<TextScreen> {
     ];
   }
 
+  /// The paragraph that holds the quote: a line of ink in the margin finds
+  /// it, and the quoted words themselves are marked.
   Widget _marked(String text, int from, int to, Locale? locale) {
     final c = context.colors;
-    return Text.rich(
-      TextSpan(children: [
-        TextSpan(text: text.substring(0, from)),
-        TextSpan(
-            text: text.substring(from, to),
-            style: TextStyle(
-                backgroundColor: c.primaryContainer,
-                color: c.onPrimaryContainer)),
-        TextSpan(text: text.substring(to)),
+    return IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ExcludeSemantics(
+          child: Container(
+              width: 3,
+              decoration: BoxDecoration(
+                  color: c.primary, borderRadius: BorderRadius.circular(2))),
+        ),
+        const SizedBox(width: 13),
+        Expanded(
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: text.substring(0, from)),
+              TextSpan(
+                  text: text.substring(from, to),
+                  style: TextStyle(
+                      backgroundColor: c.primaryContainer,
+                      color: c.onPrimaryContainer)),
+              TextSpan(text: text.substring(to)),
+            ]),
+            locale: locale,
+            style: context.text.bodyLarge,
+          ),
+        ),
       ]),
-      locale: locale,
-      style: context.text.bodyLarge,
     );
   }
 }

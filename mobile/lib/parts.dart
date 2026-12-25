@@ -1,5 +1,8 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'motion.dart';
+import 'tally.dart';
 import 'theme.dart';
 
 /// The message at the bottom: names the card, offers one action, goes after
@@ -20,7 +23,7 @@ void showMessage(BuildContext context, String text,
 }
 
 /// Two or three choices in one pill-shaped track: Recent and Topics, Theme.
-/// Material's SegmentedButton can't be themed into this shape.
+/// The chosen pill slides to its new place.
 class Segmented extends StatelessWidget {
   final String label;
   final List<String> options;
@@ -37,6 +40,7 @@ class Segmented extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final n = options.length;
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -44,52 +48,64 @@ class Segmented extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
             color: context.sfl.track, borderRadius: BorderRadius.circular(24)),
-        child: Row(children: [
-          for (final (i, o) in options.indexed)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: i == selected,
-                inMutuallyExclusiveGroup: true,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(24),
-                  onTap: () => onSelected(i),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 40),
-                    margin: const EdgeInsets.all(4),
-                    padding: const EdgeInsets.all(4),
-                    alignment: Alignment.center,
-                    decoration: i != selected
-                        ? null
-                        : BoxDecoration(
-                            color: context.sfl.trackChosen,
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: const [
-                              BoxShadow(
-                                  offset: Offset(0, 1),
-                                  blurRadius: 3,
-                                  color: Color(0x29141A32)),
-                            ],
-                          ),
-                    child: Text(o,
-                        textAlign: TextAlign.center,
-                        style: context.text.labelLarge!.copyWith(
-                            color: i == selected
-                                ? c.onSurface
-                                : c.onSurfaceVariant)),
-                  ),
+        child: Stack(children: [
+          Positioned.fill(
+            child: AnimatedAlign(
+              alignment: Alignment(n == 1 ? 0 : -1 + 2 * selected / (n - 1), 0),
+              duration: Motion.of(context, Motion.base),
+              curve: Motion.enter,
+              child: FractionallySizedBox(
+                widthFactor: 1 / n,
+                heightFactor: 1,
+                child: Container(
+                  margin: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                      color: context.sfl.trackChosen,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: context.sfl.lift),
                 ),
               ),
             ),
+          ),
+          Row(children: [
+            for (final (i, o) in options.indexed)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: i == selected,
+                  inMutuallyExclusiveGroup: true,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: () {
+                      if (i != selected) HapticFeedback.selectionClick();
+                      onSelected(i);
+                    },
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      padding: const EdgeInsets.all(8),
+                      alignment: Alignment.center,
+                      child: AnimatedDefaultTextStyle(
+                        duration: Motion.of(context, Motion.base),
+                        style: context.text.labelLarge!.copyWith(
+                            color: i == selected
+                                ? c.onSurface
+                                : c.onSurfaceVariant),
+                        child: Text(o, textAlign: TextAlign.center),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
         ]),
       ),
     );
   }
 }
 
-/// Where a point came from: "4:40", "p. 14", "Shot 2", or a quote mark. The
-/// tag is 28 high; the area that takes the tap is at least 48 by 48, and it
-/// overlaps the row's own padding, so the row doesn't grow.
+/// Where a point came from: "4:40", "p. 14", "Shot 2", or a quote mark, as a
+/// small pill. The pill is 28 high; the area that takes the tap is at least
+/// 48 by 48.
 class SourceTag extends StatelessWidget {
   final String? text;
   final IconData? icon;
@@ -127,17 +143,18 @@ class SourceTag extends StatelessWidget {
             heightFactor: 1,
             child: Container(
               constraints: const BoxConstraints(minHeight: 28),
-              padding: EdgeInsets.fromLTRB(icon != null && text != null ? 6 : 8, 0, 8, 0),
+              padding: EdgeInsets.fromLTRB(
+                  icon != null && text != null ? 7 : 10, 0, 10, 0),
               decoration: BoxDecoration(
                   color: c.primaryContainer,
-                  borderRadius: BorderRadius.circular(8)),
+                  borderRadius: BorderRadius.circular(99)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (icon != null)
                   Icon(icon, size: text == null ? 16 : 14, color: c.onPrimaryContainer),
                 if (icon != null && text != null) const SizedBox(width: 3),
                 if (text != null)
                   Text(text!,
-                      style: context.text.labelMedium!
+                      style: context.text.labelMedium!.tnum
                           .copyWith(color: c.onPrimaryContainer)),
               ]),
             ),
@@ -153,42 +170,48 @@ class SourceTag extends StatelessWidget {
 bool largeText(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(16) >= 24;
 
-/// A key point with its tag. 13 above and below the text, and the tag's 48 px
-/// target reaches into that space.
+/// A key point as a numbered block: the number in the margin, the words,
+/// and under them the pill that says where they came from.
 class PointRow extends StatelessWidget {
   final String text;
+  final int number;
 
-  /// Builds the tag for the side it ends up on, or null when nothing backs
-  /// the point up.
+  /// Builds the tag, or null when nothing backs the point up.
   final SourceTag Function(Alignment alignment)? tag;
   final bool first;
-  const PointRow({super.key, required this.text, this.tag, this.first = false});
+  const PointRow(
+      {super.key,
+      required this.text,
+      required this.number,
+      this.tag,
+      this.first = false});
 
   @override
   Widget build(BuildContext context) {
-    final below = tag != null && largeText(context);
-    final words = Padding(
-      padding: EdgeInsets.only(top: 13, bottom: below ? 0 : 13),
-      child: Text(text, style: context.text.bodyLarge),
-    );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: first
-            ? null
-            : Border(top: BorderSide(color: context.colors.outlineVariant)),
-      ),
-      child: below
-          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: double.infinity, child: words),
-              tag!(Alignment.centerLeft),
-            ])
-          : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: words),
-              if (tag != null) ...[
-                const SizedBox(width: 12),
-                tag!(Alignment.centerRight),
-              ],
-            ]),
+    final c = context.colors;
+    return Padding(
+      padding: EdgeInsets.only(top: first ? 8 : 14, bottom: tag == null ? 6 : 0),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          width: 34,
+          child: ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Text('$number',
+                  style: context.text.titleLarge?.tnum
+                      .copyWith(color: c.primary)),
+            ),
+          ),
+        ),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(text, style: context.text.bodyLarge),
+            if (tag != null)
+              Transform.translate(
+                  offset: const Offset(0, -2), child: tag!(Alignment.centerLeft)),
+          ]),
+        ),
+      ]),
     );
   }
 }
@@ -221,47 +244,19 @@ class NeedsDot extends StatelessWidget {
                 color: context.sfl.needsDot,
                 shape: BoxShape.circle,
                 border: Border.all(
-                    color: context.colors.surfaceContainer, width: 2),
+                    color: context.colors.surface, width: 2),
               ),
             ),
           ),
       ]);
 }
 
-/// The turning ring beside "Making your card": a quarter circle on a track,
-/// 1.4 seconds a turn. Still when animations are off.
-class Ring extends StatefulWidget {
+/// The waiting sign beside "Making your card": the tally drawing itself.
+/// (Named for the ring it replaced.)
+class Ring extends StatelessWidget {
   final double size;
   const Ring({super.key, this.size = 24});
 
   @override
-  State<Ring> createState() => _RingState();
-}
-
-class _RingState extends State<Ring> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1400));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    MediaQuery.disableAnimationsOf(context) ? _c.stop() : _c.repeat();
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-        child: RotationTransition(
-          turns: _c,
-          child: SizedBox.square(
-            dimension: widget.size,
-            child: const CircularProgressIndicator(value: .25),
-          ),
-        ),
-      );
+  Widget build(BuildContext context) => InkLoader(size: size * 0.8);
 }

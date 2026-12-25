@@ -11,7 +11,10 @@ import 'words.dart';
 /// from a card back to a list.
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
-void say(String text, {String? action, VoidCallback? onAction}) {
+void say(String text, {String? action, VoidCallback? onAction}) =>
+    _say(text, action: action, onAction: onAction);
+
+void _say(String text, {String? action, VoidCallback? onAction}) {
   final messenger = messengerKey.currentState;
   final ctx = messengerKey.currentContext;
   if (messenger == null || ctx == null) return;
@@ -30,6 +33,9 @@ void say(String text, {String? action, VoidCallback? onAction}) {
 
 enum Deal { done, later, archive, unread, unarchive, bringBack }
 
+/// Somewhere to say what just happened, with one way back. [say] is one.
+typedef Tell = void Function(String text, {String? action, VoidCallback? onAction});
+
 /// What puts a card back exactly as it was.
 Map<String, dynamic> _restore(Item was) => {
       'read': was.isRead,
@@ -42,8 +48,12 @@ Map<String, dynamic> _restore(Item was) => {
 
 /// Done, Later, Archive and their opposites. Changes the screen at once,
 /// names the card in a message, and offers Undo (or Change, for Later).
+///
+/// [tell] takes the message when a screen has a place of its own for it;
+/// otherwise it goes to the message at the bottom.
 Future<void> deal(Item item, Deal what,
-    {DateTime? until, String origin = 'card'}) async {
+    {DateTime? until, String origin = 'card', Tell? tell}) async {
+  final say = tell ?? _say;
   final now = DateTime.now();
   final title = item.short;
   final undo = _restore(item);

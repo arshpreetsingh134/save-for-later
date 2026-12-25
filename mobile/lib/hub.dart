@@ -44,7 +44,17 @@ class Hub extends ChangeNotifier {
   Map<String, Map<String, dynamic>> _patches = {};
   final Map<String, Item> _latest = {};
 
+  /// Cards asked for with "One more" after today's batch was finished. They
+  /// sit after the batch and are never counted on the tally.
+  List<Item> extras = [];
+
+  /// Whether there is another unread card to offer. Null until looked for.
+  bool? moreToRead;
+
   List<Item> get today => batch?.items ?? const [];
+
+  /// Today's batch and then the extras: everything Today can show.
+  List<Item> get todayAll => [...today, ...extras];
   int get needsYou => waiting.where((w) => w.needsYou).length;
 
   /// The newest known copy of [item], with changes that are still waiting
@@ -66,6 +76,7 @@ class Hub extends ChangeNotifier {
     waiting = await Cache.waiting();
     final today = dayString(DateTime.now());
     if (batch != null && batch!.date != today) batch = null;
+    extras = batch == null ? [] : await Cache.extras(today);
     _patches = await ShareQueue.patches();
     if (batch != null) {
       loaded = true;
@@ -80,6 +91,54 @@ class Hub extends ChangeNotifier {
     if (b == null) return;
     batch = TodayBatch(b.date, [for (final i in b.items) overlay(i)],
         b.nextReturn, b.nextReturnCount);
+    extras = [for (final i in extras) overlay(i)];
+  }
+
+  /// Unread cards that aren't on Today yet, newest first.
+  Future<List<Item>> _others() async {
+    final have = todayAll.map((i) => i.id).toSet();
+    bool fits(Item i) =>
+        i.isReady && i.card != null && !i.isDealtWith && !have.contains(i.id);
+    try {
+      return (await Api().listItems(state: 'unread', limit: 20))
+          .items
+          .where(fits)
+          .toList();
+    } catch (_) {
+      return (await Cache.cards()).map(overlay).where(fits).toList();
+    }
+  }
+
+  /// Look whether "One more" has anything to give.
+  Future<void> lookForMore() async {
+    final more = (await _others()).isNotEmpty;
+    if (more != moreToRead) {
+      moreToRead = more;
+      notifyListeners();
+    }
+  }
+
+  /// Put one more unread card on Today. False when there is none.
+  Future<bool> oneMore() async {
+    final others = await _others();
+    if (others.isEmpty) {
+      moreToRead = false;
+      notifyListeners();
+      return false;
+    }
+    var item = others.first;
+    try {
+      item = item.withDetailsFrom(await Api().getItem(item.id));
+    } catch (_) {}
+    item = Item.fromJson({...item.raw, 'why': 'more'});
+    extras = [...extras, item];
+    moreToRead = others.length > 1;
+    version++;
+    notifyListeners();
+    final date = batch?.date ?? dayString(DateTime.now());
+    unawaited(Cache.setExtras(date, extras));
+    unawaited(Cache.warm([item]));
+    return true;
   }
 
   bool _refreshing = false;
@@ -115,7 +174,21 @@ class Hub extends ChangeNotifier {
           }
         }
         _latest.removeWhere((id, _) => full.any((f) => f.id == id));
+        if (batch != null && batch!.date != b.date) extras = [];
         batch = TodayBatch(b.date, full, b.nextReturn, b.nextReturnCount);
+        // The extras, as the server has them now.
+        final fresh = <Item>[];
+        for (final e in extras) {
+          if (full.any((f) => f.id == e.id)) continue;
+          try {
+            final now = await api.getItem(e.id);
+            _latest.remove(e.id);
+            fresh.add(Item.fromJson({...now.raw, 'why': 'more'}));
+          } catch (err) {
+            if (statusOf(err) != 404) fresh.add(e);
+          }
+        }
+        extras = fresh;
         _applyPatches();
         offline = false;
         wrongToken = false;
@@ -198,6 +271,7 @@ class Hub extends ChangeNotifier {
     if (batch != null) {
       unawaited(Cache.setToday(batch!));
       unawaited(Notifier.plan(batch!));
+      if (extras.isNotEmpty) unawaited(Cache.setExtras(batch!.date, extras));
     }
     unawaited(_sendSoon());
   }
@@ -229,12 +303,25 @@ class Hub extends ChangeNotifier {
           b.nextReturnCount);
       _applyPatches();
     }
+    if (extras.any((i) => i.id == item.id)) {
+      extras = [
+        for (final i in extras)
+          i.id == item.id
+              ? Item.fromJson({
+                  ...(item.hasDetails ? item : item.withDetailsFrom(i)).raw,
+                  'why': 'more'
+                })
+              : i
+      ];
+      _applyPatches();
+    }
     version++;
     notifyListeners();
   }
 
   void forget(String id) {
     _latest.remove(id);
+    extras = extras.where((i) => i.id != id).toList();
     waiting = waiting.where((w) => w.id != id).toList();
     version++;
     notifyListeners();

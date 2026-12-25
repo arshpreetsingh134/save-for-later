@@ -4,17 +4,20 @@ import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../actions.dart';
 import '../api.dart';
 import '../cache.dart';
-import '../actions.dart';
+import '../cover.dart';
 import '../hub.dart';
+import '../ink.dart';
 import '../models.dart';
-import '../parts.dart';
+import '../motion.dart';
+import '../open.dart';
 import '../settings.dart';
+import '../tally.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../words.dart';
-import 'card_screen.dart';
 import 'text_screen.dart';
 import 'topics_screen.dart';
 
@@ -58,6 +61,13 @@ class SearchScreenState extends State<SearchScreen> {
   List<Topic> _topics = [];
   List<String> _questions = [];
 
+  /// The suggestions come in one after another the first time only; after a
+  /// search they are simply there.
+  bool _introDone = false;
+
+  /// Goes up each time a new set of results arrives, so they fade in once.
+  int _shown = 0;
+
   @override
   void initState() {
     super.initState();
@@ -96,6 +106,32 @@ class SearchScreenState extends State<SearchScreen> {
 
   void scrollToTop() => _focus.requestFocus();
 
+  /// For previews and tests, where no server answers: show this state.
+  @visibleForTesting
+  void debugShow({
+    required String query,
+    List<Item>? results,
+    Answer? answer,
+    bool asking = false,
+    bool failed = false,
+    bool offline = false,
+  }) {
+    _wait?.cancel();
+    _box.text = query;
+    setState(() {
+      _run++;
+      _introDone = true;
+      _query = query;
+      _results = results;
+      _shown++;
+      _answer = answer;
+      _asking = asking;
+      _askFailed = failed;
+      _asked = asking || failed || answer != null;
+      _offline = offline;
+    });
+  }
+
   void _typed(String text) {
     _wait?.cancel();
     if (text.trim().isEmpty) {
@@ -126,6 +162,7 @@ class SearchScreenState extends State<SearchScreen> {
   Future<void> _search(String q, {bool ask = false}) async {
     final run = ++_run;
     setState(() {
+      _introDone = true;
       _query = q;
       _answer = null;
       _asked = ask;
@@ -137,6 +174,7 @@ class SearchScreenState extends State<SearchScreen> {
       if (mounted && run == _run) {
         setState(() {
           _results = r;
+          _shown++;
           _offline = false;
         });
       }
@@ -156,6 +194,7 @@ class SearchScreenState extends State<SearchScreen> {
       if (mounted && run == _run) {
         setState(() {
           _results = local;
+          _shown++;
           _offline = true;
           _asking = false;
           _asked = false;
@@ -199,18 +238,18 @@ class SearchScreenState extends State<SearchScreen> {
     _ask(_query, run);
   }
 
-  void _open(Item i) => Navigator.of(context)
-      .push(MaterialPageRoute(
-          builder: (_) => CardScreen(item: i, origin: 'search')));
-  void _openId(String id) => Navigator.of(context)
-      .push(MaterialPageRoute(
-          builder: (_) => CardScreen(itemId: id, origin: 'search')));
+  /// A result opens by growing out of its row; a cited card out of its box.
+  void _open(Item i, BuildContext row) =>
+      openCard(row, item: i, origin: 'search', from: row);
+  void _openId(String id, {BuildContext? from}) => openCard(from ?? context,
+      itemId: id, origin: 'search', from: from, radius: Corners.small);
+
+  void _cited(Citation cite, {BuildContext? from}) =>
+      cite.quote == null ? _openId(cite.itemId, from: from) : _source(cite);
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final t = context.text;
-    final typing = _focus.hasFocus;
     final body = _query.isEmpty ? _before() : _found();
     return Scaffold(
       appBar: widget.topic == null
@@ -227,16 +266,18 @@ class SearchScreenState extends State<SearchScreen> {
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 children: [
                   if (widget.topic == null)
-                    SizedBox(
-                      height: 64,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 64),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
                         child: Row(children: [
                           Expanded(
                               child: Semantics(
                                   header: true,
-                                  child:
-                                      Text('Search', style: t.headlineMedium))),
+                                  child: Text('Search',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: t.headlineMedium))),
                           if (widget.onOpenSettings != null)
                             IconButton(
                                 tooltip: 'Settings',
@@ -244,56 +285,10 @@ class SearchScreenState extends State<SearchScreen> {
                                 onPressed: widget.onOpenSettings),
                         ]),
                       ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 56),
-                      decoration: BoxDecoration(
-                          color: c.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(28),
-                          border: Border.all(
-                              color: typing ? c.primary : Colors.transparent,
-                              width: 2)),
-                      child: Row(children: [
-                        const SizedBox(width: 14),
-                        Icon(Icons.search, size: 22, color: c.onSurfaceVariant),
-                        Expanded(
-                          child: TextField(
-                            controller: _box,
-                            focusNode: _focus,
-                            minLines: 1,
-                            maxLines: _asked && !typing ? 4 : 1,
-                            textInputAction: TextInputAction.search,
-                            onChanged: _typed,
-                            onSubmitted: _submit,
-                            style: t.bodyLarge,
-                            decoration: InputDecoration(
-                              hintText: 'Search or ask a question',
-                              filled: false,
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 14),
-                              hintStyle: t.bodyLarge
-                                  ?.copyWith(color: c.onSurfaceVariant),
-                            ),
-                          ),
-                        ),
-                        if (_box.text.isNotEmpty)
-                          IconButton(
-                            tooltip: 'Clear',
-                            icon: const Icon(Icons.close),
-                            onPressed: () {
-                              _box.clear();
-                              setState(_clear);
-                              _focus.requestFocus();
-                            },
-                          ),
-                      ]),
-                    ),
-                  ),
+                    )
+                  else
+                    const SizedBox(height: 4),
+                  _field(),
                   ...body,
                 ]),
           ),
@@ -302,75 +297,160 @@ class SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  /// The box: paper-white, floating a little, with an indigo ring that
+  /// draws in when it has the keyboard.
+  Widget _field() {
+    final c = context.colors;
+    final t = context.text;
+    final typing = _focus.hasFocus;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: AnimatedContainer(
+        duration: Motion.of(context, Motion.base),
+        curve: Motion.enter,
+        constraints: const BoxConstraints(minHeight: 56),
+        decoration: BoxDecoration(
+            color: context.sfl.card,
+            borderRadius: BorderRadius.circular(Corners.small),
+            boxShadow: context.sfl.lift,
+            border: Border.all(
+                color: typing ? c.primary : c.primary.withValues(alpha: 0),
+                width: 2)),
+        child: Row(children: [
+          const SizedBox(width: 14),
+          ExcludeSemantics(
+            child: Icon(Icons.search_rounded,
+                size: 22, color: typing ? c.primary : c.onSurfaceVariant),
+          ),
+          Expanded(
+            child: TextField(
+              controller: _box,
+              focusNode: _focus,
+              minLines: 1,
+              maxLines: _asked && !typing ? 4 : 1,
+              textInputAction: TextInputAction.search,
+              onChanged: _typed,
+              onSubmitted: _submit,
+              style: t.bodyLarge,
+              decoration: InputDecoration(
+                hintText: 'Search or ask a question',
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                hintStyle: t.bodyLarge?.copyWith(color: c.onSurfaceVariant),
+              ),
+            ),
+          ),
+          if (_box.text.isNotEmpty)
+            IconButton(
+              tooltip: 'Clear',
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () {
+                _box.clear();
+                setState(_clear);
+                _focus.requestFocus();
+              },
+            ),
+        ]),
+      ),
+    );
+  }
+
   // E1
   List<Widget> _before() {
     final c = context.colors;
+    final t = context.text;
     final recent = Settings.recentSearches;
+    final intro = !_introDone;
     void run(String q) {
       _box.text = q;
       _submit(q);
     }
 
+    var place = 0;
+    Widget inTurn(Widget child) =>
+        Appear(index: place++, enabled: intro, child: child);
+
     return [
-      if (recent.isNotEmpty) ...[
-        ListHeading('Recent',
-            trailing: TextButton(
-                onPressed: () async {
-                  await Settings.clearRecentSearches();
-                  if (mounted) setState(() {});
-                },
-                child: const Text('Clear'))),
-        for (final q in recent)
-          InkWell(
-            onTap: () => run(q),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(children: [
-                  Icon(looksLikeQuestion(q) ? Icons.format_quote : Icons.search,
-                      size: 20, color: c.onSurfaceVariant),
-                  const SizedBox(width: 14),
-                  Expanded(
-                      child: Text(q,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.text.bodyLarge)),
-                ]),
-              ),
-            ),
-          ),
-      ],
       if (_questions.isNotEmpty) ...[
-        const ListHeading('Questions your cards can answer'),
+        inTurn(const ListHeading('Questions your cards can answer')),
         for (final q in _questions)
-          Padding(
+          inTurn(Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
             child: Material(
               color: context.sfl.card,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: c.outlineVariant)),
+              borderRadius: BorderRadius.circular(Corners.small),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: () => run(q),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 52),
+                  constraints: const BoxConstraints(minHeight: 64),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
                     child: Row(children: [
-                      Expanded(child: Text(q, style: context.text.bodyLarge)),
-                      Icon(Icons.chevron_right, size: 20, color: c.onSurfaceVariant),
+                      ExcludeSemantics(
+                        child: Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                              color: c.primaryContainer, shape: BoxShape.circle),
+                          child: Icon(Icons.format_quote_rounded,
+                              size: 18, color: c.onPrimaryContainer),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text(q, style: t.titleMedium)),
+                      const SizedBox(width: 4),
+                      Icon(Icons.chevron_right_rounded,
+                          size: 20, color: c.outline),
                     ]),
                   ),
                 ),
               ),
             ),
-          ),
+          )),
+      ],
+      if (recent.isNotEmpty) ...[
+        inTurn(ListHeading('Recent',
+            trailing: TextButton(
+                onPressed: () async {
+                  await Settings.clearRecentSearches();
+                  if (mounted) setState(() {});
+                },
+                child: const Text('Clear')))),
+        for (final q in recent)
+          inTurn(InkWell(
+            onTap: () => run(q),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                child: Row(children: [
+                  ExcludeSemantics(
+                    child: Icon(
+                        looksLikeQuestion(q)
+                            ? Icons.format_quote_rounded
+                            : Icons.history_rounded,
+                        size: 20,
+                        color: c.outline),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                      child: Text(q,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.bodyLarge)),
+                ]),
+              ),
+            ),
+          )),
       ],
       if (_topics.isNotEmpty && widget.topic == null) ...[
-        const ListHeading('Browse topics'),
-        Padding(
+        inTurn(const ListHeading('Browse topics')),
+        inTurn(Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Wrap(spacing: 8, children: [
             for (final topic in _topics.take(6))
@@ -379,26 +459,31 @@ class SearchScreenState extends State<SearchScreen> {
                   onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => TopicScreen(topic: topic.name)))),
           ]),
-        ),
+        )),
         if (widget.onAllTopics != null)
-          Padding(
+          inTurn(Padding(
             padding: const EdgeInsets.only(left: 8, top: 4),
             child: Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                   onPressed: widget.onAllTopics,
                   iconAlignment: IconAlignment.end,
-                  icon: const Icon(Icons.chevron_right, size: 20),
+                  icon: const Icon(Icons.chevron_right_rounded, size: 20),
                   label: const Text('All topics')),
             ),
-          ),
+          )),
       ],
       if (recent.isEmpty && _topics.isEmpty && _questions.isEmpty)
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 30, 20, 0),
-          child: Text(
-              'Search matches words and meaning, across titles, cards and the full text of everything you saved.',
-              style: context.text.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
+          padding: const EdgeInsets.fromLTRB(32, 40, 32, 0),
+          child: Column(children: [
+            const InkArt(Art.nothingFound, height: 128),
+            const SizedBox(height: 20),
+            Text(
+                'Search matches words and meaning, across titles, cards and the full text of everything you saved.',
+                textAlign: TextAlign.center,
+                style: t.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
+          ]),
         ),
     ];
   }
@@ -413,69 +498,88 @@ class SearchScreenState extends State<SearchScreen> {
     final results = _results?.map(Hub.i.overlay).toList();
     final others = results?.where((i) => !cited.contains(i.id)).toList();
     final n = others?.length ?? 0;
+    final nothing = results != null && results.isEmpty && !_asked;
 
     return [
       if (_offline)
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Notice(
-              icon: Icons.cloud_off_outlined,
-              corner: 14,
+              icon: Icons.cloud_off_rounded,
               body: 'Offline. Searching titles and cards on this phone only.'),
         ),
-      if (_asked) _answerBox(a) else if (!_offline) _offer(),
+      if (_asked) _answerBox(a) else if (!_offline && !nothing) _offer(),
       if (results == null)
         const Bars(rows: 3)
-      else if (results.isEmpty && !_asked)
+      else if (nothing)
         Padding(
-          padding: const EdgeInsets.only(top: 40),
+          padding: const EdgeInsets.only(top: 32),
           child: Centered(
+              art: Art.nothingFound,
               title: 'No cards match “$_query”',
-              body: _offline ? null : 'Try fewer words, or ask it as a question.'),
+              body: _offline ? null : 'Try fewer words, or ask it as a question.',
+              actions: [
+                if (_offline)
+                  FilledButton.tonal(
+                      onPressed: () => _search(_query),
+                      child: const Text('Try again'))
+                else
+                  FilledButton.tonal(
+                      onPressed: _answerThis,
+                      child: const Text('Answer this from my cards')),
+              ]),
         )
-      else if (n > 0) ...[
-        ListHeading(_asked
-            ? (_asking
-                ? '$n matching ${n == 1 ? 'card' : 'cards'}'
-                : covered
-                    ? 'Other matches'
-                    : 'Closest cards')
-            : _offline
-                ? '$n ${n == 1 ? 'card' : 'cards'} on this phone'
-                : '$n ${n == 1 ? 'card' : 'cards'}'),
-        for (final i in others!)
-          CardRow(
-            key: ValueKey(i.id),
-            item: i,
-            date: 'list',
-            onTap: () => _open(i),
-            below: i.match != null
-                ? Text.rich(
-                    TextSpan(children: [
-                      for (final p in i.match!)
-                        TextSpan(
-                            text: p.text,
-                            style: p.hit
-                                ? TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: c.onSurface)
-                                : null)
-                    ]),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant))
-                : (i.card?.gist ?? '').isEmpty
-                    ? null
-                    : Text(i.card!.gist,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
-          ),
-      ],
+      else if (n > 0)
+        Appear(
+          key: ValueKey('results$_shown'),
+          rise: 6,
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListHeading(_asked
+                    ? (_asking
+                        ? '$n matching ${n == 1 ? 'card' : 'cards'}'
+                        : covered
+                            ? 'Other matches'
+                            : 'Closest cards')
+                    : _offline
+                        ? '$n ${n == 1 ? 'card' : 'cards'} on this phone'
+                        : '$n ${n == 1 ? 'card' : 'cards'}'),
+                for (final i in others!)
+                  CardRow(
+                    key: ValueKey(i.id),
+                    item: i,
+                    date: 'list',
+                    onOpen: (row) => _open(i, row),
+                    below: i.match != null
+                        ? Text.rich(
+                            TextSpan(children: [
+                              for (final p in i.match!)
+                                TextSpan(
+                                    text: p.text,
+                                    style: p.hit
+                                        ? TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: c.onSurface)
+                                        : null)
+                            ]),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.bodyMedium
+                                ?.copyWith(color: c.onSurfaceVariant))
+                        : (i.card?.gist ?? '').isEmpty
+                            ? null
+                            : Text(i.card!.gist,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.bodyMedium
+                                    ?.copyWith(color: c.onSurfaceVariant)),
+                  ),
+              ]),
+        ),
       if (results != null)
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
           child: Text(
               _offline
                   ? 'Full-text search and answers need your server.'
@@ -485,26 +589,33 @@ class SearchScreenState extends State<SearchScreen> {
     ];
   }
 
+  /// "Answer this from my cards": a quiet line of indigo, not a button
+  /// shouting for a press.
   Widget _offer() {
     final c = context.colors;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
       child: Material(
         color: c.primaryContainer,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(Corners.button),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: _answerThis,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 52),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
               child: Row(children: [
+                ExcludeSemantics(
+                    child: Icon(Icons.format_quote_rounded,
+                        size: 20, color: c.onPrimaryContainer)),
+                const SizedBox(width: 10),
                 Expanded(
                     child: Text('Answer this from my cards',
                         style: context.text.labelLarge
                             ?.copyWith(color: c.onPrimaryContainer))),
-                Icon(Icons.chevron_right, color: c.onPrimaryContainer),
+                Icon(Icons.chevron_right_rounded,
+                    size: 20, color: c.onPrimaryContainer),
               ]),
             ),
           ),
@@ -513,6 +624,8 @@ class SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  /// The answer sits on the page itself, set apart by space, with the cards
+  /// it rests on under it.
   Widget _answerBox(Answer? a) {
     final c = context.colors;
     final t = context.text;
@@ -520,93 +633,169 @@ class SearchScreenState extends State<SearchScreen> {
     if (_asking) {
       child = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Ring(),
+          const InkLoader(size: 22),
           const SizedBox(width: 12),
-          Text('Reading your cards', style: t.titleSmall),
+          Flexible(child: Text('Reading your cards', style: t.titleSmall)),
         ]),
-        const SizedBox(height: 14),
-        for (final w in [1.0, 0.92, 0.6])
-          FractionallySizedBox(
-            widthFactor: w,
-            child: Container(
-                height: 14,
-                margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(
-                    color: c.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(7))),
-          ),
+        const SizedBox(height: 18),
+        Breathing(
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final w in [1.0, 0.92, 0.97, 0.6])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: FractionallySizedBox(
+                        widthFactor: w, child: const Bone(height: 14, radius: 7)),
+                  ),
+              ]),
+        ),
       ]);
     } else if (_askFailed || a == null) {
       child = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Couldn’t write an answer. The cards below still match.',
             style: t.bodyLarge),
-        TextButton(onPressed: _answerThis, child: const Text('Try again')),
+        TextButton(
+            style: TextButton.styleFrom(padding: EdgeInsets.zero),
+            onPressed: _answerThis,
+            child: const Text('Try again')),
       ]);
     } else if (!a.covered) {
       child = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Nothing you saved covers this.', style: t.titleLarge),
+        const InkArt(Art.nothingFound, height: 96),
+        const SizedBox(height: 14),
+        Semantics(
+            header: true,
+            child: Text('Nothing you saved covers this.', style: t.titleLarge)),
         const SizedBox(height: 6),
         Text(
             'Answers only come from your own cards, never from general knowledge.',
-            style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
+            style: t.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
         const SizedBox(height: 4),
         TextButton.icon(
           style: TextButton.styleFrom(padding: EdgeInsets.zero),
           onPressed: () => launchUrl(
               Uri.https('www.google.com', '/search', {'q': _query}),
               mode: LaunchMode.externalApplication),
-          icon: const Icon(Icons.open_in_new, size: 18),
+          icon: const Icon(Icons.open_in_new_rounded, size: 18),
           label: const Text('Search the web instead'),
         ),
       ]);
     } else {
       final cards = a.citations.map((x) => x.itemId).toSet().length;
+      final paragraphs = answerParagraphs(a.answer);
       child = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('From $cards of your cards', style: t.titleSmall),
-        const SizedBox(height: 8),
-        _answerText(a),
-        const SizedBox(height: 6),
-        for (final cite in a.citations) ...[
-          const Divider(),
-          InkWell(
-            onTap: () => cite.quote == null ? _openId(cite.itemId) : _source(cite),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _number(cite.n),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(cite.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.titleMedium),
-                        if (cite.sourceType != null)
-                          Text(_citeLine(cite),
-                              style: t.bodySmall
-                                  ?.copyWith(color: c.onSurfaceVariant)),
-                        if (cite.quote != null) ...[
-                          const SizedBox(height: 4),
-                          Text('“${cite.quote}”', style: t.bodyMedium),
-                        ],
-                      ]),
-                ),
-              ]),
-            ),
+        for (final (k, p) in paragraphs.indexed)
+          Padding(
+            padding: EdgeInsets.only(top: k == 0 ? 0 : 14),
+            child: _paragraph(p, a),
           ),
-        ],
+        const SizedBox(height: 22),
+        Semantics(
+          header: true,
+          child: Text('From $cards of your cards',
+              style: t.titleSmall?.copyWith(color: c.onSurfaceVariant)),
+        ),
+        const SizedBox(height: 8),
+        for (final cite in a.citations) _sourceCard(cite),
       ]);
     }
-    return Container(
-      margin: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-      decoration: BoxDecoration(
-          color: context.sfl.card,
-          border: Border.all(color: c.outlineVariant),
-          borderRadius: BorderRadius.circular(22)),
-      child: child,
+    return Appear(
+      // Each state comes in once: the waiting sign, then what was found.
+      key: ValueKey(
+          _asking ? 'asking' : _askFailed || a == null ? 'failed' : a),
+      rise: 8,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+        child: child,
+      ),
+    );
+  }
+
+  /// One card the answer rests on: its cover with the source's number on
+  /// it, what it is, and the sentence that was used.
+  Widget _sourceCard(Citation cite) {
+    final c = context.colors;
+    final t = context.text;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: context.sfl.card,
+        borderRadius: BorderRadius.circular(Corners.small),
+        clipBehavior: Clip.antiAlias,
+        child: Builder(
+          builder: (box) => InkWell(
+            onTap: () => _cited(cite, from: box),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      SizedBox(
+                        width: 58,
+                        height: 56,
+                        child: Stack(clipBehavior: Clip.none, children: [
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            width: 52,
+                            height: 52,
+                            child: Cover(
+                                id: cite.itemId,
+                                kind: cite.sourceType ?? 'article',
+                                assetId: cite.thumb,
+                                radius: Corners.tile),
+                          ),
+                          Positioned(
+                              right: 0, bottom: 0, child: _number(cite.n)),
+                        ]),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(cite.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.titleMedium),
+                              if (cite.sourceType != null) ...[
+                                const SizedBox(height: 3),
+                                KindLine(cite.sourceType!, _citeLine(cite)),
+                              ],
+                            ]),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(Icons.chevron_right_rounded,
+                          size: 20, color: c.outline),
+                    ]),
+                    if (cite.quote != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 12, 4, 2),
+                        child: IntrinsicHeight(
+                          child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Container(
+                                    width: 3,
+                                    decoration: BoxDecoration(
+                                        color: c.outlineVariant,
+                                        borderRadius: BorderRadius.circular(2))),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text('“${cite.quote}”',
+                                      style: t.bodyMedium?.copyWith(
+                                          color: c.onSurfaceVariant)),
+                                ),
+                              ]),
+                        ),
+                      ),
+                  ]),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -621,52 +810,93 @@ class SearchScreenState extends State<SearchScreen> {
     ].join(' · ');
   }
 
+  /// The source's number, as a small indigo disc on its cover.
   Widget _number(int n) {
     final c = context.colors;
     return Semantics(
       label: 'Source $n',
       excludeSemantics: true,
       child: Container(
-        height: 24,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+        padding: const EdgeInsets.symmetric(horizontal: 5),
         decoration: BoxDecoration(
-            color: c.primaryContainer, borderRadius: BorderRadius.circular(7)),
+            color: c.primary,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: context.sfl.card, width: 2)),
         child: Center(
           widthFactor: 1,
+          heightFactor: 1,
           child: Text('$n',
-              style: context.text.labelMedium
-                  ?.copyWith(color: c.onPrimaryContainer, height: 1)),
+              style: context.text.labelSmall?.tnum
+                  .copyWith(color: c.onPrimary, height: 1)),
         ),
       ),
     );
   }
 
-  /// The answer, with each [1] turned into a small button.
-  Widget _answerText(Answer a) {
+  /// One paragraph of the answer, with each [1] set as a small raised
+  /// numeral in indigo that opens its source. A numeral is laid out in one
+  /// piece with the word before it and any full stop after it, so a line
+  /// never breaks between them. The source cards under the answer open the
+  /// same things, with a full-size target.
+  Widget _paragraph(String text, Answer a) {
+    final c = context.colors;
+    final body = SflText.answer.copyWith(color: c.onSurface);
+    final small = context.text.labelSmall!.tnum
+        .copyWith(color: c.primary, fontWeight: FontWeight.w700, height: 1);
+    // How far a numeral is lifted off the line the words sit on.
+    final lift = body.fontSize! * 0.42;
     final spans = <InlineSpan>[];
     var last = 0;
-    for (final m in RegExp(r'\[(\d+)\]').allMatches(a.answer)) {
-      spans.add(TextSpan(text: a.answer.substring(last, m.start)));
-      final n = int.parse(m[1]!);
-      final cite = a.citations.where((x) => x.n == n);
+    for (final m in RegExp(r'(?:\s*\[\d+\])+').allMatches(text)) {
+      if (m.start < last) continue;
+      final before = text.substring(last, m.start);
+      final cut = before.lastIndexOf(RegExp(r'\s')) + 1;
+      final after =
+          RegExp(r'^[.,;:!?)\]”’"]+').firstMatch(text.substring(m.end))?[0] ?? '';
+      spans.add(TextSpan(text: before.substring(0, cut)));
       spans.add(WidgetSpan(
-        alignment: PlaceholderAlignment.middle,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: GestureDetector(
-            onTap: cite.isEmpty
-                ? null
-                : () => cite.first.quote == null
-                    ? _openId(cite.first.itemId)
-                    : _source(cite.first),
-            child: _number(n),
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        // The paragraph already scales what is set inside it to the phone's
+        // text size; the pieces must not do it a second time.
+        child: MediaQuery.withNoTextScaling(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(before.substring(cut), style: body),
+              for (final n in RegExp(r'\d+').allMatches(m[0]!))
+                () {
+                  final cite =
+                      a.citations.where((x) => '${x.n}' == n[0]);
+                  return Semantics(
+                    label: 'Source ${n[0]}',
+                    button: cite.isNotEmpty,
+                    excludeSemantics: true,
+                    onTap: cite.isEmpty ? null : () => _cited(cite.first),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: cite.isEmpty ? null : () => _cited(cite.first),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(2, 2, 1, 2),
+                        child: Transform.translate(
+                            offset: Offset(0, -lift),
+                            child: Text(n[0]!, style: small)),
+                      ),
+                    ),
+                  );
+                }(),
+              if (after.isNotEmpty) Text(after, style: body),
+            ],
           ),
         ),
       ));
-      last = m.end;
+      last = m.end + after.length;
     }
-    spans.add(TextSpan(text: a.answer.substring(last)));
-    return Text.rich(TextSpan(children: spans), style: SflText.answer);
+    spans.add(TextSpan(text: text.substring(last)));
+    return Text.rich(TextSpan(children: spans), style: body);
   }
 
   String _textName(String label) {
@@ -697,8 +927,8 @@ class SearchScreenState extends State<SearchScreen> {
         return;
       }
       final host = Uri.tryParse(item.sourceUrl ?? '')?.host.replaceFirst('www.', '');
-    final who = plainAuthor(item.author) ??
-        (host == null || host.isEmpty ? kindLabel(item.sourceType) : host);
+      final who = plainAuthor(item.author) ??
+          (host == null || host.isEmpty ? kindLabel(item.sourceType) : host);
       Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => TextScreen(
                 title: _textName(label),
@@ -731,34 +961,41 @@ class SearchScreenState extends State<SearchScreen> {
             constraints:
                 BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.85),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
               child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(children: [
-                      Pic(
-                          assetId: cite.thumb,
-                          width: 54,
-                          height: 54,
-                          kind: cite.sourceType ?? 'article'),
+                      SizedBox(
+                        width: 56,
+                        height: 56,
+                        child: Cover(
+                            id: cite.itemId,
+                            kind: cite.sourceType ?? 'article',
+                            assetId: cite.thumb,
+                            radius: Corners.tile),
+                      ),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(cite.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: t.titleMedium),
-                              if (cite.sourceType != null)
-                                Text(_citeLine(cite),
-                                    style: t.bodySmall?.copyWith(
-                                        color: cs.onSurfaceVariant)),
+                              Semantics(
+                                header: true,
+                                child: Text(cite.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: t.titleMedium),
+                              ),
+                              if (cite.sourceType != null) ...[
+                                const SizedBox(height: 3),
+                                KindLine(cite.sourceType!, _citeLine(cite)),
+                              ],
                             ]),
                       ),
                     ]),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 18),
                     Text.rich(
                       at < 0
                           ? TextSpan(text: passage)
@@ -775,7 +1012,7 @@ class SearchScreenState extends State<SearchScreen> {
                             ]),
                       style: t.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 22),
                     if (cite.contentLabel != null && cite.quote != null) ...[
                       SizedBox(
                         width: double.infinity,

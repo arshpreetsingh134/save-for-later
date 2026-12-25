@@ -14,6 +14,12 @@ import 'settings.dart';
 class Cache {
   static Directory? _dir;
 
+  /// For tests: keep everything in [d] instead of the app's own folder.
+  static void useDir(Directory d) {
+    Directory('${d.path}/media').createSync(recursive: true);
+    _dir = d;
+  }
+
   static Future<Directory> dir() async {
     if (_dir != null) return _dir!;
     final base = await getApplicationSupportDirectory();
@@ -45,6 +51,20 @@ class Cache {
   }
 
   static Future<void> setToday(TodayBatch b) => _write('today.json', b.toJson());
+
+  /// The "One more" cards taken on [date], with their text.
+  static Future<List<Item>> extras(String date) async {
+    final j = await _read('extras.json');
+    return j is Map && j['date'] == date && j['items'] is List
+        ? [for (final i in j['items']) Item.fromJson(i as Map<String, dynamic>)]
+        : [];
+  }
+
+  static Future<void> setExtras(String date, List<Item> items) =>
+      _write('extras.json', {
+        'date': date,
+        'items': [for (final i in items) i.raw]
+      });
 
   static Future<List<Item>> cards() async {
     final j = await _read('cards.json');

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 and later draw their own splash screen: the page colour and
+         the tally inking itself in. The window background under it shows the
+         finished tally in the same place until Flutter's first frame, which
+         starts with the same picture (SplashHandoff in lib/brand.dart). -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/page</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_tally</item>
+        <item name="android:windowSplashScreenAnimationDuration">560</item>
+    </style>
+</resources>

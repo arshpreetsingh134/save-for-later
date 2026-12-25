@@ -18,12 +18,17 @@ class Tally extends StatefulWidget {
   /// Spoken instead of "2 of 5 done", for example "All five done".
   final String? label;
 
+  /// Draw the newest stroke when first shown, as if it had just been earned:
+  /// for the end screen, which is built after the last card has gone.
+  final bool drawLast;
+
   const Tally({
     super.key,
     required this.total,
     required this.done,
     this.height = 56,
     this.label,
+    this.drawLast = false,
   });
 
   @override
@@ -35,6 +40,18 @@ class _TallyState extends State<Tally> with SingleTickerProviderStateMixin {
   static const _wait = Duration(milliseconds: 80);
   late final _c = AnimationController(vsync: this, value: 1);
   late Animation<double> _progress = _c;
+  bool _entered = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_entered) return;
+    _entered = true;
+    if (widget.drawLast && widget.done > 0) {
+      _c.value = MediaQuery.disableAnimationsOf(context) ? 1 : 0;
+      _draw(wait: const Duration(milliseconds: 260));
+    }
+  }
 
   @override
   void didUpdateWidget(Tally old) {
@@ -43,6 +60,10 @@ class _TallyState extends State<Tally> with SingleTickerProviderStateMixin {
       _c.value = 1; // Undo, or a new day: no animation
       return;
     }
+    _draw();
+  }
+
+  void _draw({Duration wait = _wait}) {
     final closes = widget.total == 5 && widget.done == 5;
     if (MediaQuery.disableAnimationsOf(context)) {
       _c.value = 1;
@@ -50,11 +71,11 @@ class _TallyState extends State<Tally> with SingleTickerProviderStateMixin {
       return;
     }
     final draw = closes ? Durations.long4 : Durations.long1;
-    final whole = _wait + draw;
+    final whole = wait + draw;
     _progress = CurvedAnimation(
       parent: _c,
-      curve: Interval(_wait.inMilliseconds / whole.inMilliseconds, 1,
-          curve: Easing.emphasizedDecelerate),
+      curve: Interval(wait.inMilliseconds / whole.inMilliseconds, 1,
+          curve: Curves.easeOutCubic),
     );
     _c.duration = whole;
     _c.forward(from: 0).whenComplete(() {
@@ -227,4 +248,83 @@ class _GridIconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GridIconPainter old) => old.color != color;
+}
+
+/// The app's waiting sign: the five strokes of the tally drawing themselves
+/// one after another, then lifting off the page. Used wherever a spinner
+/// would be. Fully drawn and still when motion is reduced.
+class InkLoader extends StatefulWidget {
+  final double size;
+  final Color? color;
+  const InkLoader({super.key, this.size = 24, this.color});
+
+  @override
+  State<InkLoader> createState() => _InkLoaderState();
+}
+
+class _InkLoaderState extends State<InkLoader>
+    with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1500));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.stop();
+      _c.value = 0.8;
+    } else if (!_c.isAnimating) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: RepaintBoundary(
+          child: CustomPaint(
+            size: Size(widget.size * 82 / 64, widget.size),
+            painter: _LoaderPainter(
+                _c, widget.color ?? context.colors.primary, context.sfl.tallyIdle),
+          ),
+        ),
+      );
+}
+
+class _LoaderPainter extends CustomPainter {
+  final Animation<double> t;
+  final Color ink;
+  final Color idle;
+  _LoaderPainter(this.t, this.ink, this.idle) : super(repaint: t);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.height / TallyPainter.boxHeight);
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = TallyPainter.strokeWidth
+      ..strokeCap = StrokeCap.round;
+    final strokes = [...TallyPainter.uprights, TallyPainter.cross];
+    // Drawn over the first 70% of the turn, one stroke after another; then
+    // all five fade together.
+    final v = t.value;
+    final fade = v < 0.8 ? 1.0 : 1 - (v - 0.8) / 0.2;
+    for (final (i, s) in strokes.indexed) {
+      canvas.drawLine(s.$1, s.$2, pen..color = idle);
+      final part = ((v - i * 0.13) / 0.2).clamp(0.0, 1.0);
+      if (part <= 0) continue;
+      canvas.drawLine(
+          s.$1,
+          Offset.lerp(s.$1, s.$2, Curves.easeOutCubic.transform(part))!,
+          pen..color = ink.withValues(alpha: fade));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LoaderPainter old) => old.ink != ink || old.idle != idle;
 }

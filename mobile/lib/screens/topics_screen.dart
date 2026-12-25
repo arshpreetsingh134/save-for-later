@@ -3,17 +3,89 @@ import 'package:material_ui/material_ui.dart';
 import '../actions.dart';
 import '../api.dart';
 import '../cache.dart';
+import '../cover.dart';
 import '../hub.dart';
+import '../ink.dart';
 import '../models.dart';
+import '../motion.dart';
+import '../open.dart';
+import '../parts.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../words.dart';
-import 'card_screen.dart';
 import 'search_screen.dart';
 
-/// D2: the list of topics, shown inside Library when Topics is chosen.
+String _cards(int n) => n == 1 ? '1 card' : '$n cards';
+
+/// A folder on a quiet tile, where a collection has no cover of its own.
+class _FolderTile extends StatelessWidget {
+  const _FolderTile();
+
+  @override
+  Widget build(BuildContext context) => Container(
+      width: 56,
+      height: 56,
+      decoration: BoxDecoration(
+          color: context.colors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(Corners.tile)),
+      child: Icon(Icons.folder_outlined, color: context.colors.onSurfaceVariant));
+}
+
+/// A row that leads somewhere: a tile, a title, a line, a chevron.
+class _LinkRow extends StatelessWidget {
+  final Widget tile;
+  final String title;
+  final String line;
+  final VoidCallback onTap;
+  const _LinkRow(
+      {required this.tile,
+      required this.title,
+      required this.line,
+      required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 76),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+          child: Row(children: [
+            ExcludeSemantics(child: tile),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.titleMedium),
+                    const SizedBox(height: 4),
+                    Text(line,
+                        style: context.text.bodySmall?.tnum
+                            .copyWith(color: c.onSurfaceVariant)),
+                  ]),
+            ),
+            Icon(Icons.chevron_right_rounded, size: 20, color: c.outline),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// D2: the topics, shown inside Library when Topics is chosen. Each topic is
+/// a tile with a cover of its own colour; the cards filed under it show as
+/// small prints in the corner.
 class TopicsList extends StatefulWidget {
-  const TopicsList({super.key});
+  /// Asks the list to fetch the topics again, each time it changes (the
+  /// Library's pull to refresh).
+  final Listenable? reload;
+  const TopicsList({super.key, this.reload});
 
   @override
   State<TopicsList> createState() => _TopicsListState();
@@ -26,12 +98,30 @@ class _TopicsListState extends State<TopicsList> {
   @override
   void initState() {
     super.initState();
+    widget.reload?.addListener(_load);
     _load();
+  }
+
+  @override
+  void didUpdateWidget(TopicsList old) {
+    super.didUpdateWidget(old);
+    if (old.reload != widget.reload) {
+      old.reload?.removeListener(_load);
+      widget.reload?.addListener(_load);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.reload?.removeListener(_load);
+    super.dispose();
   }
 
   Future<void> _load() async {
     final stored = await Cache.topics();
-    if (mounted && stored.isNotEmpty) setState(() => _topics = stored);
+    if (mounted && stored.isNotEmpty && _topics == null) {
+      setState(() => _topics = stored);
+    }
     try {
       final api = Api();
       final topics = await api.topics();
@@ -54,6 +144,28 @@ class _TopicsListState extends State<TopicsList> {
     final t = context.text;
     final topics = _topics;
     final now = DateTime.now();
+    // One wide tile to a row once the text is large; two otherwise.
+    final columns = largeText(context) ? 1 : 2;
+
+    Widget grid(int count, Widget Function(int) tile) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: Column(children: [
+            for (var r = 0; r < count; r += columns)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var k = r; k < r + columns; k++) ...[
+                        if (k > r) const SizedBox(width: 14),
+                        Expanded(
+                            child: k < count ? tile(k) : const SizedBox.shrink()),
+                      ],
+                    ]),
+              ),
+          ]),
+        );
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
@@ -62,14 +174,8 @@ class _TopicsListState extends State<TopicsList> {
             style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
       ),
       if (_collections.isNotEmpty)
-        _row(
-          tile: Container(
-              width: 54,
-              height: 54,
-              decoration: BoxDecoration(
-                  color: c.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(12)),
-              child: Icon(Icons.folder_outlined, color: c.onSurfaceVariant)),
+        _LinkRow(
+          tile: const _FolderTile(),
           title: 'Collections',
           line:
               '${_collections.length} ${_collections.length == 1 ? 'collection' : 'collections'}',
@@ -80,77 +186,161 @@ class _TopicsListState extends State<TopicsList> {
           },
         ),
       if (topics == null)
-        const Bars(rows: 4)
+        Breathing(
+          child: grid(
+            4,
+            (_) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AspectRatio(
+                      aspectRatio: columns == 1 ? 16 / 7 : 4 / 3,
+                      child: const Bone(height: 0, radius: Corners.small)),
+                  const SizedBox(height: 10),
+                  const Bone(height: 16, width: 96),
+                  const SizedBox(height: 6),
+                  const Bone(height: 12, width: 56, radius: 6),
+                ]),
+          ),
+        )
       else if (topics.isEmpty)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 30, 20, 0),
-          child: Text('No topics yet. They appear as cards are made.',
-              style: t.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
-        ),
-      for (final topic in topics ?? <Topic>[])
-        _row(
-          title: topicName(topic.name),
-          line:
-              '${topic.count} ${topic.count == 1 ? 'card' : 'cards'}${topic.lastSavedAt == null ? '' : ', last saved ${when(topic.lastSavedAt!, now)}'}',
-          thumbs: topic.thumbs,
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => TopicScreen(topic: topic.name))),
+        const Padding(
+          padding: EdgeInsets.only(top: 40),
+          child: Center(
+            child: Centered(
+                art: Art.emptyLibrary,
+                title: 'No topics yet',
+                body: 'They appear as cards are made.'),
+          ),
+        )
+      else
+        grid(
+          topics.length,
+          (k) => Appear(
+            index: k,
+            child: _TopicTile(
+              topic: topics[k],
+              wide: columns == 1,
+              spoken:
+                  '${topicName(topics[k].name)}, ${_cards(topics[k].count)}${topics[k].lastSavedAt == null ? '' : ', last saved ${when(topics[k].lastSavedAt!, now)}'}',
+            ),
+          ),
         ),
     ]);
   }
+}
 
-  Widget _row(
-      {Widget? tile,
-      required String title,
-      required String line,
-      List<String> thumbs = const [],
-      required VoidCallback onTap}) {
+/// One topic: its cover, with up to three of its cards' pictures laid on it
+/// like prints, then its name and how many cards it holds.
+class _TopicTile extends StatelessWidget {
+  final Topic topic;
+  final bool wide;
+
+  /// What TalkBack says: "Careers, 5 cards, last saved today".
+  final String spoken;
+  const _TopicTile({required this.topic, required this.wide, required this.spoken});
+
+  @override
+  Widget build(BuildContext context) {
     final c = context.colors;
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 72),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
-          child: Row(children: [
-            if (tile != null) ...[tile, const SizedBox(width: 14)],
-            Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(title,
-                        style: context.text.titleMedium?.copyWith(fontSize: 18)),
-                    const SizedBox(height: 2),
-                    Text(line,
-                        style: context.text.bodySmall
-                            ?.copyWith(color: c.onSurfaceVariant)),
-                  ]),
-            ),
-            if (thumbs.isNotEmpty)
-              SizedBox(
-                width: 38.0 + 24 * (thumbs.length - 1),
-                height: 42,
-                child: Stack(children: [
-                  for (final (k, id) in thumbs.indexed)
-                    Positioned(
-                      left: 24.0 * k,
-                      child: Container(
-                        decoration: BoxDecoration(
-                            border: Border.all(color: c.surface, width: 2),
-                            borderRadius: BorderRadius.circular(11)),
-                        child: Pic(assetId: id, width: 38, height: 38, corner: 9),
-                      ),
-                    ),
-                ]),
-              )
-            else
-              Icon(Icons.chevron_right, size: 20, color: c.onSurfaceVariant),
-          ]),
-        ),
+    final thumbs = topic.thumbs.take(3).toList();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final hue = Cover.hueOf('topic:${topic.name}', 'article', topic.name);
+    void open() => Navigator.of(context).push(ExpandRoute<void>(
+        builder: (_) => TopicScreen(topic: topic.name),
+        source: context,
+        radius: Corners.small));
+    return Semantics(
+      button: true,
+      label: spoken,
+      excludeSemantics: true,
+      onTap: open,
+      child: Pressable(
+        onTap: open,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          AspectRatio(
+            aspectRatio: wide ? 16 / 7 : 4 / 3,
+            child: Stack(fit: StackFit.expand, children: [
+              Cover(
+                  id: 'topic:${topic.name}',
+                  kind: 'article',
+                  topic: topic.name,
+                  glyph: false,
+                  radius: Corners.small),
+              // The topic's first letter, set quietly into the cover.
+              Positioned(
+                left: 16,
+                bottom: 8,
+                child: Text(
+                  topicName(topic.name).characters.first,
+                  textScaler: TextScaler.noScaling,
+                  style: context.text.displaySmall?.copyWith(
+                      fontSize: 44,
+                      height: 1.1,
+                      color: HSLColor.fromAHSL(
+                              dark ? 0.55 : 0.5, hue, dark ? 0.35 : 0.45, dark ? 0.86 : 0.3)
+                          .toColor()),
+                ),
+              ),
+              if (thumbs.isNotEmpty)
+                Positioned(
+                  right: 10,
+                  bottom: 10,
+                  child: SizedBox(
+                    width: 44.0 + 22 * (thumbs.length - 1),
+                    height: 44,
+                    child: Stack(children: [
+                      for (final (k, id) in thumbs.indexed)
+                        Positioned(
+                          left: 22.0 * k,
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                                color: context.sfl.card,
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: context.sfl.lift),
+                            child: Pic(assetId: id, width: 40, height: 40, corner: 10),
+                          ),
+                        ),
+                    ]),
+                  ),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 10),
+          Text(topicName(topic.name),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: context.text.titleMedium),
+          const SizedBox(height: 2),
+          Text(_cards(topic.count),
+              style: context.text.bodySmall?.tnum
+                  .copyWith(color: c.onSurfaceVariant)),
+        ]),
       ),
     );
   }
+}
+
+/// Wraps a row in [Appear] if the list was still arriving when the row was
+/// first built. Decided once, so rows that scroll in later simply appear.
+class _Arrive extends StatefulWidget {
+  final bool animate;
+  final int index;
+  final Widget child;
+  const _Arrive(
+      {super.key, required this.animate, required this.index, required this.child});
+
+  @override
+  State<_Arrive> createState() => _ArriveState();
+}
+
+class _ArriveState extends State<_Arrive> {
+  late final bool _animate = widget.animate;
+  late final int _index = widget.index;
+
+  @override
+  Widget build(BuildContext context) =>
+      Appear(enabled: _animate, index: _index, child: widget.child);
 }
 
 /// D3, and one collection: a name, a count, and its cards, newest first.
@@ -168,6 +358,7 @@ class _TopicScreenState extends State<TopicScreen> {
   final _api = Api();
   List<Item>? _items;
   String? _error;
+  bool _arriving = true;
   bool _canSearchHere = false;
   late String _name = widget.collection?.name ?? topicName(widget.topic!);
 
@@ -209,8 +400,19 @@ class _TopicScreenState extends State<TopicScreen> {
                 tag: byTopic ? null : widget.topic,
                 limit: 100))
             .items;
+        // A card's chips list every topic it touches, not only the one it is
+        // filed under. For those, show the cards that carry the word.
+        if (byTopic && items.isEmpty) {
+          items = (await _api.listItems(tag: widget.topic, limit: 100)).items;
+          _canSearchHere = false;
+        }
       }
       if (mounted) {
+        // Only the rows of the first answer come in one after another.
+        if (_items == null) {
+          Future.delayed(
+              const Duration(milliseconds: 700), () => _arriving = false);
+        }
         setState(() {
           _items = items;
           _error = null;
@@ -291,93 +493,138 @@ class _TopicScreenState extends State<TopicScreen> {
     final c = context.colors;
     final t = context.text;
     final items = _items?.map(Hub.i.overlay).toList();
+    final col = widget.collection;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
-            tooltip: widget.collection == null ? 'Back to topics' : 'Back',
-            icon: const Icon(Icons.arrow_back),
+            tooltip: col == null ? 'Back to topics' : 'Back',
+            icon: const Icon(Icons.arrow_back_rounded),
             onPressed: () => Navigator.pop(context)),
         actions: [
-          if (widget.collection != null)
+          if (col != null)
             PopupMenuButton<String>(
               tooltip: 'More actions',
+              icon: const Icon(Icons.more_vert_rounded),
               onSelected: (v) => v == 'rename' ? _rename() : _deleteCollection(),
               itemBuilder: (_) => [
-                const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                const PopupMenuItem(
+                    value: 'rename', height: 52, child: Text('Rename')),
                 PopupMenuItem(
                     value: 'delete',
+                    height: 52,
                     child: Text('Delete collection',
                         style: TextStyle(color: c.error))),
               ],
             ),
         ],
       ),
-      body: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Semantics(header: true, child: Text(_name, style: t.headlineMedium)),
-            if (items != null)
-              Text('${items.length} ${items.length == 1 ? 'card' : 'cards'}',
-                  style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
-          ]),
-        ),
-        if (_canSearchHere && widget.topic != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Material(
-              color: c.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(26),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => SearchScreen(topic: widget.topic))),
-                child: SizedBox(
-                  height: 52,
-                  child: Row(children: [
-                    const SizedBox(width: 16),
-                    Icon(Icons.search, size: 22, color: c.onSurfaceVariant),
-                    const SizedBox(width: 12),
-                    Text('Search or ask in $_name',
-                        style: t.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
-                  ]),
-                ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+            // The same cover as the tile this page grew out of.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              child: SizedBox(
+                height: 112,
+                child: Cover(
+                    id: col == null ? 'topic:${widget.topic}' : 'collection:${col.id}',
+                    kind: 'article',
+                    topic: col == null ? widget.topic : col.name,
+                    glyph: false,
+                    radius: Corners.card),
               ),
             ),
-          ),
-        if (items == null)
-          _error != null
-              ? Padding(
-                  padding: const EdgeInsets.only(top: 40),
-                  child: Centered(title: _error!, actions: [
-                    FilledButton.tonal(
-                        onPressed: _load, child: const Text('Try again'))
-                  ]))
-              : const Bars(rows: 4)
-        else if (items.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 40),
-            child: Centered(
-                title: widget.collection != null
-                    ? 'Nothing in this collection yet'
-                    : 'No cards here',
-                body: widget.collection != null
-                    ? 'Open a card, tap More, then Add to a collection.'
-                    : null),
-          ),
-        for (final i in items ?? <Item>[])
-          CardRow(
-            key: ValueKey(i.id),
-            item: i,
-            date: 'list',
-            showState: true,
-            onTap: () async {
-              await Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => CardScreen(item: i)));
-              if (widget.collection != null) _load();
-            },
-          ),
-      ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                        header: true,
+                        child: Text(_name, style: t.headlineMedium)),
+                    if (items != null) ...[
+                      const SizedBox(height: 4),
+                      Text(_cards(items.length),
+                          style: t.bodyMedium?.tnum
+                              .copyWith(color: c.onSurfaceVariant)),
+                    ],
+                  ]),
+            ),
+            if (_canSearchHere && widget.topic != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Semantics(
+                  button: true,
+                  child: Material(
+                    color: c.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(Corners.button),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => SearchScreen(topic: widget.topic))),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 52),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 8),
+                          child: Row(children: [
+                            Icon(Icons.search_rounded,
+                                size: 22, color: c.onSurfaceVariant),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text('Search or ask in $_name',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.bodyLarge
+                                      ?.copyWith(color: c.onSurfaceVariant)),
+                            ),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (items == null)
+              _error != null
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 32),
+                      child: Centered(art: Art.offline, title: _error!, actions: [
+                        FilledButton.tonal(
+                            onPressed: _load, child: const Text('Try again'))
+                      ]))
+                  : const Bars(rows: 5)
+            else if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 32),
+                child: Centered(
+                    art: Art.emptyLibrary,
+                    title: col != null
+                        ? 'Nothing in this collection yet'
+                        : 'No cards here',
+                    body: col != null
+                        ? 'Open a card, tap More, then Add to a collection.'
+                        : null),
+              ),
+            for (final (k, i) in (items ?? <Item>[]).indexed)
+              _Arrive(
+                key: ValueKey(i.id),
+                animate: _arriving,
+                index: k,
+                child: CardRow(
+                  item: i,
+                  date: 'list',
+                  showState: true,
+                  onOpen: (row) async {
+                    await openCard(row, item: i, from: row);
+                    if (col != null) _load();
+                  },
+                ),
+              ),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -392,6 +639,7 @@ class CollectionsScreen extends StatefulWidget {
 
 class _CollectionsScreenState extends State<CollectionsScreen> {
   List<CollectionRef>? _list;
+  bool _arriving = true;
 
   @override
   void initState() {
@@ -402,6 +650,10 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
   Future<void> _load() async {
     try {
       final list = await Api().collections();
+      if (_list == null) {
+        Future.delayed(
+            const Duration(milliseconds: 700), () => _arriving = false);
+      }
       if (mounted) setState(() => _list = list);
     } catch (e) {
       if (mounted) setState(() => _list ??= []);
@@ -439,62 +691,63 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final list = _list;
     return Scaffold(
       appBar: AppBar(title: const Text('Collections'), actions: [
         IconButton(
             tooltip: 'New collection',
-            icon: const Icon(Icons.add),
+            icon: const Icon(Icons.add_rounded),
             onPressed: _create),
       ]),
       body: list == null
           ? const Bars(rows: 3)
           : list.isEmpty
-              ? const Center(
-                  child: Centered(
-                      title: 'No collections yet',
-                      body: 'Open a card, tap More, then Add to a collection.'))
-              : ListView(children: [
-                  for (final col in list)
-                    InkWell(
-                      onTap: () async {
-                        await Navigator.of(context).push(MaterialPageRoute(
-                            builder: (_) => TopicScreen(collection: col)));
-                        _load();
-                      },
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 72),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 20, vertical: 9),
-                          child: Row(children: [
-                            Container(
-                                width: 54,
-                                height: 54,
-                                decoration: BoxDecoration(
-                                    color: c.surfaceContainerHigh,
-                                    borderRadius: BorderRadius.circular(12)),
-                                child: Icon(Icons.folder_outlined,
-                                    color: c.onSurfaceVariant)),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(col.name,
-                                        style: context.text.titleMedium),
-                                    Text(
-                                        '${col.count ?? 0} ${col.count == 1 ? 'card' : 'cards'}',
-                                        style: context.text.bodySmall?.copyWith(
-                                            color: c.onSurfaceVariant)),
-                                  ]),
-                            ),
-                            Icon(Icons.chevron_right,
-                                size: 20, color: c.onSurfaceVariant),
+              ? Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Centered(
+                        art: Art.emptyLibrary,
+                        title: 'No collections yet',
+                        body: 'Open a card, tap More, then Add to a collection.',
+                        actions: [
+                          FilledButton.tonal(
+                              onPressed: _create,
+                              child: const Text('New collection')),
+                        ]),
+                  ),
+                )
+              : ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+                  for (final (k, col) in list.indexed)
+                    _Arrive(
+                      key: ValueKey(col.id),
+                      animate: _arriving,
+                      index: k,
+                      child: _LinkRow(
+                        tile: SizedBox(
+                          width: 56,
+                          height: 56,
+                          child: Stack(fit: StackFit.expand, children: [
+                            Cover(
+                                id: 'collection:${col.id}',
+                                kind: 'article',
+                                topic: col.name,
+                                glyph: false,
+                                radius: Corners.tile),
+                            Icon(Icons.folder_outlined,
+                                size: 22,
+                                color: Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? const Color(0xCCFFFFFF)
+                                    : const Color(0xB31C1917)),
                           ]),
                         ),
+                        title: col.name,
+                        line: _cards(col.count ?? 0),
+                        onTap: () async {
+                          await Navigator.of(context).push(MaterialPageRoute(
+                              builder: (_) => TopicScreen(collection: col)));
+                          _load();
+                        },
                       ),
                     ),
                 ]),
@@ -581,23 +834,25 @@ Future<void> showCollectionSheet(BuildContext context, Item item) async {
                       onTap: () => inIds.contains(col.id)
                           ? takeOut(col, c)
                           : add(col, c),
-                      child: SizedBox(
-                        height: 56,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 56),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 24, vertical: 8),
                           child: Row(children: [
                             Icon(Icons.folder_outlined,
                                 size: 22, color: cs.onSurfaceVariant),
                             const SizedBox(width: 14),
                             Expanded(
                                 child: Text(col.name, style: t.bodyLarge)),
-                            Text(
-                                '${col.count ?? 0} ${col.count == 1 ? 'card' : 'cards'}',
-                                style: t.bodySmall
-                                    ?.copyWith(color: cs.onSurfaceVariant)),
+                            Text(_cards(col.count ?? 0),
+                                style: t.bodySmall?.tnum
+                                    .copyWith(color: cs.onSurfaceVariant)),
                             if (inIds.contains(col.id)) ...[
                               const SizedBox(width: 10),
-                              Icon(Icons.check, size: 20, color: cs.primary),
+                              Semantics(
+                                  label: 'In this collection',
+                                  child: InkCheck(size: 20, color: cs.primary)),
                             ],
                           ]),
                         ),
@@ -606,14 +861,18 @@ Future<void> showCollectionSheet(BuildContext context, Item item) async {
                   if (list != null && !naming)
                     InkWell(
                       onTap: () => set(() => naming = true),
-                      child: SizedBox(
-                        height: 56,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 56),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 24, vertical: 8),
                           child: Row(children: [
-                            Icon(Icons.add, size: 22, color: cs.onSurfaceVariant),
+                            Icon(Icons.add_rounded, size: 22, color: cs.primary),
                             const SizedBox(width: 14),
-                            Text('New collection', style: t.bodyLarge),
+                            Expanded(
+                              child: Text('New collection',
+                                  style: t.bodyLarge?.copyWith(color: cs.primary)),
+                            ),
                           ]),
                         ),
                       ),
@@ -698,8 +957,8 @@ Future<List<String>?> showTopicsSheet(BuildContext context, Item item) async {
                   const SizedBox(height: 2),
                   Text('In Library it’s filed under the one you use most.',
                       style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-                  const SizedBox(height: 10),
-                  Wrap(spacing: 8, children: [
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 8, runSpacing: 2, children: [
                     for (final tag in tags)
                       InputChip(
                         label: Text(topicName(tag)),
@@ -716,7 +975,8 @@ Future<List<String>?> showTopicsSheet(BuildContext context, Item item) async {
                     onChanged: (_) => set(() {}),
                     onSubmitted: (v) => add(v.trim().toLowerCase()),
                   ),
-                  Wrap(spacing: 8, children: [
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 8, runSpacing: 2, children: [
                     for (final m in matches)
                       ActionChip(
                           label: Text(topicName(m)), onPressed: () => add(m)),

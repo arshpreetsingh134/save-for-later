@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/physics.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,7 +12,9 @@ import 'api.dart';
 import 'background.dart';
 import 'cache.dart';
 import 'events.dart';
+import 'ink.dart';
 import 'models.dart';
+import 'motion.dart';
 import 'queue.dart';
 import 'settings.dart';
 import 'theme.dart';
@@ -37,12 +40,13 @@ Future<void> runShare() async {
   ));
 }
 
-// The confirmation floats over other apps, so it is always dark.
-const _bg = Color(0xFF242938);
-const _title = Color(0xFFF1F3FA);
-const _line = Color(0xFFC9CFE0);
-const _accent = Color(0xFFBAC4FF);
-const _circle = Color(0xFF343B51);
+// The confirmation floats over other apps, so it is always dark: warm
+// stone, with the one accent for the tick and the action.
+const _bg = Stone.s800;
+const _title = Stone.s100;
+const _line = Stone.s300;
+const _accent = Indigo.i300;
+const _circle = Stone.s700;
 
 class _Said {
   final IconData icon;
@@ -52,14 +56,32 @@ class _Said {
   const _Said(this.icon, this.title, this.line, [this.action]);
 }
 
+/// The confirmation or the chooser as they look, with nothing shared and
+/// nothing saved. For drawing them in tests.
+@visibleForTesting
+Widget shareOverlayPreview(
+        {String title = 'Saved',
+        String? line = 'Ready to read in a minute or two',
+        String? action = 'Undo',
+        IconData icon = Icons.check,
+        List<Item>? choices}) =>
+    _ShareOverlay(
+        preview: _Said(icon, title, line, action), previewChoices: choices);
+
 class _ShareOverlay extends StatefulWidget {
-  const _ShareOverlay();
+  final _Said? preview;
+  final List<Item>? previewChoices;
+  const _ShareOverlay({this.preview, this.previewChoices});
 
   @override
   State<_ShareOverlay> createState() => _ShareOverlayState();
 }
 
-class _ShareOverlayState extends State<_ShareOverlay> {
+class _ShareOverlayState extends State<_ShareOverlay>
+    with SingleTickerProviderStateMixin {
+  /// How far in the confirmation is: 0 away, 1 in place. Sprung on the way
+  /// in, so it may pass 1 by a hair.
+  late final _in = AnimationController.unbounded(vsync: this, value: 0);
   List<Item>? _choices;
   Completer<(bool, String?)>? _choice;
   List<String> _files = [];
@@ -83,6 +105,14 @@ class _ShareOverlayState extends State<_ShareOverlay> {
   @override
   void initState() {
     super.initState();
+    if (widget.preview != null) {
+      _choices = widget.previewChoices;
+      if (_choices == null) {
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _show(widget.preview!));
+      }
+      return;
+    }
     _sub = ReceiveSharingIntent.instance.getMediaStream().listen((shared) {
       if (shared.isNotEmpty) _more.add(shared);
     }, onError: (_) {});
@@ -92,7 +122,16 @@ class _ShareOverlayState extends State<_ShareOverlay> {
   @override
   void dispose() {
     _sub?.cancel();
+    _in.dispose();
     super.dispose();
+  }
+
+  void _appear() {
+    if (Motion.reduced(context)) {
+      _in.animateTo(1, duration: Motion.fast, curve: Motion.enter);
+    } else {
+      _in.animateWith(SpringSimulation(Motion.settle, _in.value, 1, 0));
+    }
   }
 
   Future<void> _run() async {
@@ -119,8 +158,10 @@ class _ShareOverlayState extends State<_ShareOverlay> {
   Future<void> _close() async {
     if (_closing) return;
     _closing = true;
-    if (mounted) setState(() => _visible = false);
-    await Future.delayed(Durations.short2);
+    if (mounted) {
+      setState(() => _visible = false);
+      await _in.animateTo(0, duration: Motion.fast, curve: Motion.exit);
+    }
     await SystemNavigator.pop();
   }
 
@@ -269,10 +310,15 @@ class _ShareOverlayState extends State<_ShareOverlay> {
 
   Future<void> _show(_Said said) async {
     if (!mounted) return;
+    final fresh = !_visible;
     setState(() {
       _said = said;
       _visible = true;
     });
+    if (fresh) {
+      _appear();
+      if (said.icon == Icons.check) HapticFeedback.lightImpact();
+    }
     SemanticsService.sendAnnouncement(
         View.of(context), '${said.title} to Save for Later', TextDirection.ltr);
     await WidgetsBinding.instance.endOfFrame;
@@ -328,9 +374,8 @@ class _ShareOverlayState extends State<_ShareOverlay> {
   Widget build(BuildContext context) {
     final choices = _choices;
     return Scaffold(
-      backgroundColor: choices != null
-          ? Colors.black.withValues(alpha: 0.4)
-          : Colors.transparent,
+      backgroundColor:
+          choices != null ? const Color(0x661C1917) : Colors.transparent,
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
@@ -356,73 +401,102 @@ class _ShareOverlayState extends State<_ShareOverlay> {
 
   Widget _confirmation(BuildContext context, _Said said) {
     final t = context.text;
-    final still = MediaQuery.disableAnimationsOf(context);
-    return AnimatedSlide(
-      offset: _visible || still ? Offset.zero : const Offset(0, 0.15),
-      duration: Durations.short3,
-      curve: Easing.standardDecelerate,
-      child: AnimatedOpacity(
-        opacity: _visible ? 1 : 0,
-        duration: _visible ? Durations.short3 : Durations.short2,
-        child: GestureDetector(
-          onTap: () {},
-          child: Semantics(
-            liveRegion: true,
-            container: true,
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(12, 0, 12, 32),
-              padding: const EdgeInsets.fromLTRB(14, 14, 6, 16),
-              decoration: BoxDecoration(
-                color: _bg,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: const [
-                  BoxShadow(
-                      offset: Offset(0, 10),
-                      blurRadius: 36,
-                      color: Color(0x610C1020))
-                ],
-              ),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Row(children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: const BoxDecoration(
-                        color: _circle, shape: BoxShape.circle),
-                    child: Icon(said.icon, size: 24, color: _accent),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
+    final still = Motion.reduced(context);
+    return AnimatedBuilder(
+      animation: _in,
+      builder: (context, child) {
+        final v = _in.value;
+        return Opacity(
+          opacity: v.clamp(0.0, 1.0),
+          child: still
+              ? child
+              : Transform.translate(
+                  offset: Offset(0, 18 * (1 - v)),
+                  child: Transform.scale(
+                      scale: 0.96 + 0.04 * v,
+                      alignment: Alignment.bottomCenter,
+                      child: child),
+                ),
+        );
+      },
+      child: GestureDetector(
+        onTap: () {},
+        child: Semantics(
+          liveRegion: true,
+          container: true,
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+            padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
+            constraints: const BoxConstraints(maxWidth: 560),
+            decoration: BoxDecoration(
+              color: _bg,
+              borderRadius: BorderRadius.circular(Corners.card),
+              boxShadow: const [
+                BoxShadow(
+                    offset: Offset(0, 12),
+                    blurRadius: 36,
+                    spreadRadius: -6,
+                    color: Color(0x660C0A09)),
+                BoxShadow(
+                    offset: Offset(0, 2), blurRadius: 6, color: Color(0x330C0A09)),
+              ],
+            ),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration:
+                      const BoxDecoration(color: _circle, shape: BoxShape.circle),
+                  // A tick is drawn by hand, each time the words change.
+                  child: said.icon == Icons.check
+                      ? InkCheck(
+                          key: ValueKey(said.title),
+                          size: 26,
+                          color: _accent,
+                          stroke: 2.6,
+                          delay: const Duration(milliseconds: 90))
+                      : Icon(said.icon, size: 22, color: _accent),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: Motion.of(context, Motion.fast),
+                    layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.centerLeft,
+                        children: [...previous, ?current]),
                     child: Column(
+                        key: ValueKey('${said.title}|${said.line}'),
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(said.title,
                               style: t.titleMedium?.copyWith(color: _title)),
                           if (said.line != null) ...[
-                            const SizedBox(height: 1),
+                            const SizedBox(height: 2),
                             Text(said.line!,
                                 style: t.bodyMedium?.copyWith(color: _line)),
                           ],
                         ]),
                   ),
-                  if (said.action != null)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                          foregroundColor: _accent,
-                          minimumSize: const Size(48, 48)),
-                      onPressed: _act,
-                      child: Text(said.action!),
-                    )
-                  else
-                    const SizedBox(width: 8),
-                ]),
-                if (_strip) ...[
-                  const SizedBox(height: 12),
-                  SizedBox(height: 76, child: _numbered(46, 76)),
-                ],
+                ),
+                if (said.action != null)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                        foregroundColor: _accent,
+                        minimumSize: const Size(48, 48)),
+                    onPressed: _act,
+                    child: Text(said.action!),
+                  )
+                else
+                  const SizedBox(width: 8),
               ]),
-            ),
+              if (_strip) ...[
+                const SizedBox(height: 12),
+                SizedBox(height: 76, child: _numbered(46, 76)),
+              ],
+            ]),
           ),
         ),
       ),
@@ -435,7 +509,7 @@ class _ShareOverlayState extends State<_ShareOverlay> {
         separatorBuilder: (_, _) => const SizedBox(width: 5),
         itemBuilder: (_, k) => Stack(children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
             child: Image.file(File(_files[k]),
                 width: w,
                 height: h,
@@ -451,11 +525,16 @@ class _ShareOverlayState extends State<_ShareOverlay> {
               width: 18,
               height: 18,
               alignment: Alignment.center,
-              decoration:
-                  const BoxDecoration(color: _bg, shape: BoxShape.circle),
+              decoration: const BoxDecoration(
+                  color: Color(0xE61C1917), shape: BoxShape.circle),
               child: Text('${k + 1}',
+                  textScaler: TextScaler.noScaling,
                   style: const TextStyle(
-                      color: _title, fontSize: 12, fontWeight: FontWeight.w600)),
+                      color: _title,
+                      fontSize: 12,
+                      height: 1,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: [FontFeature.tabularFigures()])),
             ),
           ),
         ]),
@@ -468,7 +547,7 @@ class _ShareOverlayState extends State<_ShareOverlay> {
     final now = DateTime.now();
     final n = _files.length;
     Widget row(
-            {required IconData icon,
+            {required Widget icon,
             required String title,
             required String line,
             required bool filled,
@@ -476,12 +555,8 @@ class _ShareOverlayState extends State<_ShareOverlay> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Material(
-            color: filled ? c.primaryContainer : Colors.transparent,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: filled
-                    ? BorderSide.none
-                    : BorderSide(color: c.outlineVariant)),
+            color: filled ? c.primaryContainer : c.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(Corners.small),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onTap,
@@ -493,10 +568,15 @@ class _ShareOverlayState extends State<_ShareOverlay> {
                     Container(
                         width: 44,
                         height: 44,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
-                            color: filled ? c.surface : c.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(12)),
-                        child: Icon(icon, color: c.onSurfaceVariant)),
+                            color: context.sfl.card,
+                            borderRadius: BorderRadius.circular(Corners.tile)),
+                        child: IconTheme(
+                            data: IconThemeData(
+                                size: 22,
+                                color: filled ? c.primary : c.onSurfaceVariant),
+                            child: icon)),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(
@@ -508,14 +588,15 @@ class _ShareOverlayState extends State<_ShareOverlay> {
                                 overflow: TextOverflow.ellipsis,
                                 style: t.titleMedium?.copyWith(
                                     color: filled ? c.onPrimaryContainer : null)),
+                            const SizedBox(height: 2),
                             Text(line,
-                                style: t.bodyMedium?.copyWith(
+                                style: t.bodyMedium?.tnum.copyWith(
                                     color: filled
                                         ? c.onPrimaryContainer
                                         : c.onSurfaceVariant)),
                           ]),
                     ),
-                    Icon(Icons.chevron_right,
+                    Icon(Icons.chevron_right_rounded,
                         size: 20,
                         color: filled ? c.onPrimaryContainer : c.onSurfaceVariant),
                   ]),
@@ -541,15 +622,16 @@ class _ShareOverlayState extends State<_ShareOverlay> {
             BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
         child: ListView(
           shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
           children: [
             Center(
               child: Container(
-                  width: 32,
+                  width: 36,
                   height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
+                  margin: const EdgeInsets.only(bottom: 18),
                   decoration: BoxDecoration(
-                      color: c.outline, borderRadius: BorderRadius.circular(2))),
+                      color: c.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(2))),
             ),
             Semantics(
               header: true,
@@ -571,7 +653,7 @@ class _ShareOverlayState extends State<_ShareOverlay> {
             const SizedBox(height: 14),
             for (final (k, i) in items.indexed)
               row(
-                icon: kindIcon(i.sourceType),
+                icon: KindGlyph(i.sourceType),
                 title: label(i),
                 line: i.savedAt == null
                     ? 'Saved earlier'
@@ -580,7 +662,7 @@ class _ShareOverlayState extends State<_ShareOverlay> {
                 onTap: () => _choice?.complete((true, i.id)),
               ),
             row(
-              icon: Icons.add,
+              icon: const Icon(Icons.add_rounded),
               title: 'None of these',
               line: 'Make a new card',
               filled: false,

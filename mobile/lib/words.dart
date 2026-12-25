@@ -398,3 +398,101 @@ DigestNote digestNote(
     big: then.isEmpty ? first.gist : '${first.gist}\n\nThen: $then.',
   );
 }
+
+/// A written answer as short paragraphs, so it doesn't read as one wall. The
+/// answer's own line breaks win. A single long paragraph is cut at sentence
+/// ends, two or three sentences at a time. No word is changed or moved, and a
+/// citation such as "[2]" stays with the sentence it follows.
+List<String> answerParagraphs(String answer) {
+  final given = answer
+      .split(RegExp(r'\s*\n\s*'))
+      .map((p) => p.trim())
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (given.length != 1 || given.first.length <= 320) return given;
+  final text = given.first;
+  // A sentence ends at . ! ? (or the danda), then any closing quote or
+  // bracket, then any citations, then a space before something that isn't a
+  // small letter.
+  final ends = RegExp(r'[.!?।]["”’)\]]*(?:\s?\[\d+\])*\s+(?=[^a-z\s])');
+  const notAnEnd = {'e.g', 'i.e', 'vs', 'mr', 'mrs', 'ms', 'dr', 'st', 'no', 'etc', 'cf'};
+  final sentences = <String>[];
+  var from = 0;
+  for (final m in ends.allMatches(text)) {
+    final word =
+        text.substring(from, m.start).split(RegExp(r'\s+')).last.toLowerCase();
+    if (word.length == 1 || notAnEnd.contains(word)) continue; // "G.", "e.g."
+    sentences.add(text.substring(from, m.end).trim());
+    from = m.end;
+  }
+  if (from < text.length) sentences.add(text.substring(from).trim());
+  final out = <String>[];
+  var now = <String>[];
+  var length = 0;
+  for (final s in sentences) {
+    now.add(s);
+    length += s.length;
+    if (now.length == 3 || (now.length == 2 && length >= 220) || length >= 320) {
+      out.add(now.join(' '));
+      now = [];
+      length = 0;
+    }
+  }
+  if (now.isNotEmpty) {
+    final rest = now.join(' ');
+    // One short sentence left over joins the paragraph before it.
+    if (out.isNotEmpty && now.length == 1 && rest.length < 90) {
+      out[out.length - 1] = '${out.last} $rest';
+    } else {
+      out.add(rest);
+    }
+  }
+  return out;
+}
+
+/// The plain account of a finished day, on the end screen: "4 cards read,
+/// 1 for later · about 4 minutes". Says what happened and nothing more: no
+/// totals to beat, no days in a row.
+String recapLine(
+    {required int read, required int later, required int archived, required int seconds}) {
+  final did = [
+    if (read > 0) '$read ${read == 1 ? 'card' : 'cards'} read',
+    if (later > 0) '$later for later',
+    if (archived > 0) '$archived archived',
+  ].join(', ');
+  return read > 0 && seconds > 0 ? '$did · ${aboutMinutes(seconds)}' : did;
+}
+
+/// "Careers, AI and Thinking": the topics a day's cards were filed under.
+String recapTopics(List<String> topics) {
+  String name(String t) =>
+      t.length <= 3 ? t.toUpperCase() : '${t[0].toUpperCase()}${t.substring(1)}';
+  final seen = <String>{};
+  final list = [
+    for (final t in topics)
+      if (t.trim().isNotEmpty && seen.add(t.toLowerCase())) name(t.trim())
+  ];
+  if (list.length > 3) return '${list.take(3).join(', ')} and more';
+  return list.length <= 1
+      ? list.join()
+      : '${list.sublist(0, list.length - 1).join(', ')} and ${list.last}';
+}
+
+/// What Today says about where you are: "2 of 5", or "One more" for a card
+/// asked for after the batch.
+String todayPlace({required int index, required int total, bool extra = false}) =>
+    extra ? 'One more' : '${index + 1} of $total';
+
+/// "about 3 min left", under the date on Today.
+String timeLeft(int seconds) {
+  final m = _minutes(seconds);
+  return 'about $m min';
+}
+
+/// The line under "That's today.": when the next batch comes.
+String nextBatchLine({required bool five, required bool notify, required String time}) =>
+    five
+        ? (notify
+            ? 'The next five are here at $time tomorrow.'
+            : 'The next five are here tomorrow.')
+        : 'Anything you save now shows up here tomorrow.';

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Save for Later: the app mark. Five tally strokes on indigo. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5B54EC"/>
+      <stop offset="1" stop-color="#4338CA"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="118" ry="118" fill="url(#ground)"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="28" stroke-linecap="round">
+    <path d="M146 160L134 352"/>
+    <path d="M218 152L214 360"/>
+    <path d="M290 160L294 352"/>
+    <path d="M370 152L372 360"/>
+    <path d="M108 316L404 196"/>
+  </g>
+</svg>

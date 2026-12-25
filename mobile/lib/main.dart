@@ -7,8 +7,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'actions.dart';
 import 'background.dart';
+import 'brand.dart';
 import 'cache.dart';
 import 'hub.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'screens/card_screen.dart';
 import 'screens/digest_screen.dart';
@@ -78,6 +80,9 @@ class _AppState extends State<App> {
       valueListenable: Settings.themeMode,
       builder: (_, mode, _) => MaterialApp(
         title: 'Save for Later',
+        debugShowCheckedModeBanner: false,
+        // The first frame carries on from Android's splash, then lets go.
+        builder: (context, child) => SplashHandoff(child: child!),
         navigatorKey: navigatorKey,
         scaffoldMessengerKey: messengerKey,
         theme: appTheme(Brightness.light),
@@ -181,40 +186,103 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         Hub.i.start();
       });
     }
+    void go(int i) {
+      if (i == _tab) {
+        // Tapping the current tab scrolls to the top.
+        if (i == 0) _digestKey.currentState?.scrollToTop();
+        if (i == 1) _feedKey.currentState?.scrollToTop();
+        if (i == 2) _searchKey.currentState?.scrollToTop();
+        return;
+      }
+      HapticFeedback.selectionClick();
+      setState(() => _tab = i);
+      if (i == 0) Hub.i.refresh();
+      if (i == 1) _feedKey.currentState?.refresh();
+    }
+
     return Scaffold(
-      body: IndexedStack(index: _tab, children: [
+      body: _Tabs(index: _tab, children: [
         DigestScreen(
             key: _digestKey,
             onOpenSettings: _openSettings,
-            onOpenLibrary: () => setState(() => _tab = 1)),
+            onOpenLibrary: () => go(1)),
         FeedScreen(key: _feedKey, onOpenSettings: _openSettings),
         SearchScreen(
             key: _searchKey,
             onOpenSettings: _openSettings,
-            onAllTopics: () => setState(() => _tab = 1)),
+            onAllTopics: () => go(1)),
       ]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) {
-          if (i == _tab) {
-            // Tapping the current tab scrolls to the top.
-            if (i == 0) _digestKey.currentState?.scrollToTop();
-            if (i == 1) _feedKey.currentState?.scrollToTop();
-            if (i == 2) _searchKey.currentState?.scrollToTop();
-            return;
-          }
-          setState(() => _tab = i);
-          if (i == 0) Hub.i.refresh();
-          if (i == 1) _feedKey.currentState?.refresh();
-        },
-        destinations: [
-          const NavigationDestination(icon: TallyIcon(), label: 'Today'),
-          NavigationDestination(
-              icon: NeedsDot(count: Hub.i.needsYou, child: const LibraryIcon()),
-              label: 'Library'),
-          const NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
-        ],
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+            border: Border(
+                top: BorderSide(color: context.colors.outlineVariant))),
+        child: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: go,
+          destinations: [
+            const NavigationDestination(icon: TallyIcon(), label: 'Today'),
+            NavigationDestination(
+                icon: NeedsDot(count: Hub.i.needsYou, child: const LibraryIcon()),
+                label: 'Library'),
+            const NavigationDestination(
+                icon: Icon(Icons.search_rounded), label: 'Search'),
+          ],
+        ),
       ),
     );
+  }
+}
+
+/// The three tabs, all kept alive. Only the one showing is painted and has
+/// its animations running; it fades up into place when it is chosen.
+class _Tabs extends StatefulWidget {
+  final int index;
+  final List<Widget> children;
+  const _Tabs({required this.index, required this.children});
+
+  @override
+  State<_Tabs> createState() => _TabsState();
+}
+
+class _TabsState extends State<_Tabs> with SingleTickerProviderStateMixin {
+  late final _c =
+      AnimationController(vsync: this, duration: Motion.base, value: 1);
+
+  @override
+  void didUpdateWidget(_Tabs old) {
+    super.didUpdateWidget(old);
+    if (old.index != widget.index) {
+      Motion.reduced(context) ? _c.value = 1 : _c.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = CurvedAnimation(parent: _c, curve: Motion.enter);
+    return Stack(fit: StackFit.expand, children: [
+      for (final (i, child) in widget.children.indexed)
+        Offstage(
+          offstage: i != widget.index,
+          child: TickerMode(
+            enabled: i == widget.index,
+            // The same wrapping for all three, so a screen keeps its state
+            // when it stops being the one that animates.
+            child: FadeTransition(
+              opacity: i == widget.index ? a : kAlwaysCompleteAnimation,
+              child: SlideTransition(
+                  position: Tween(
+                          begin: const Offset(0, 0.012), end: Offset.zero)
+                      .animate(i == widget.index ? a : kAlwaysCompleteAnimation),
+                  child: child),
+            ),
+          ),
+        ),
+    ]);
   }
 }

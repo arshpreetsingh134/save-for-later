@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="page">#F5F6FA</color>
+    <!-- The page (stone-50), and the tally drawn on it while the app starts. -->
+    <color name="page">#FAFAF9</color>
+    <color name="splash_ink">#4F46E5</color>
+    <color name="splash_idle">#D6D3D1</color>
 </resources>

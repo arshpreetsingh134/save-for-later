@@ -1,13 +1,16 @@
+import 'package:animations/animations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../background.dart';
+import '../brand.dart';
+import '../ink.dart';
 import '../models.dart';
+import '../motion.dart';
 import '../parts.dart';
 import '../settings.dart';
-import '../tally.dart';
 import '../theme.dart';
 
 /// What checking an address and token found.
@@ -149,7 +152,8 @@ class _ServerFieldsState extends State<ServerFields> {
   }
 }
 
-/// One line of a check's result: an icon, a title, a line.
+/// One line of a check's result: an icon, a title, a line. A tick is drawn
+/// by hand.
 class CheckLine extends StatelessWidget {
   final IconData icon;
   final Color color;
@@ -159,13 +163,18 @@ class CheckLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          ExcludeSemantics(child: Icon(icon, color: color)),
+          ExcludeSemantics(
+            child: icon == Icons.check
+                ? InkCheck(size: 24, color: color)
+                : Icon(icon, color: color),
+          ),
           const SizedBox(width: 16),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: context.text.titleMedium),
+              const SizedBox(height: 2),
               Text(line,
                   style: context.text.bodyMedium
                       ?.copyWith(color: context.colors.onSurfaceVariant)),
@@ -185,14 +194,14 @@ List<Widget> checkLines(BuildContext context, ServerCheck r, String address) {
       CheckLine(Icons.check, c.primary, 'Token accepted',
           'This phone can save and read')
     else
-      CheckLine(Icons.close, c.error, 'Token not accepted',
+      CheckLine(Icons.close_rounded, c.error, 'Token not accepted',
           'Cards on this phone still open. New ones can’t load until this is fixed.'),
     if (h.igSignedIn == false)
-      CheckLine(Icons.warning_amber_rounded, c.tertiary,
+      CheckLine(Icons.error_outline_rounded, c.tertiary,
           'Instagram posts will need screenshots',
           'Your server isn’t signed in to Instagram. Reels may still work. You can sign it in later.'),
     if (h.aiOk == false)
-      CheckLine(Icons.warning_amber_rounded, c.tertiary,
+      CheckLine(Icons.error_outline_rounded, c.tertiary,
           'New cards will have to wait',
           'The AI on your server isn’t running. Saves are kept until it is.'),
   ];
@@ -230,35 +239,52 @@ class MomentPicker extends StatelessWidget {
     final other = momentName(hour, minute) == null;
     Widget option(String label, String time, bool on, VoidCallback tap) =>
         Padding(
-          padding: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.only(bottom: 8),
           child: Semantics(
             selected: on,
             button: true,
-            child: Material(
-              color: on ? c.primaryContainer : context.sfl.card,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(
-                      color: on ? c.primary : c.outlineVariant,
-                      width: on ? 2 : 1)),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: tap,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 68),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    child: Row(children: [
-                      Expanded(
-                          child: Text(label,
-                              style: context.text.titleMedium?.copyWith(
-                                  color: on ? c.onPrimaryContainer : null))),
-                      Text(time,
-                          style: context.text.bodyLarge?.copyWith(
-                              color: on
-                                  ? c.onPrimaryContainer
-                                  : c.onSurfaceVariant)),
-                    ]),
+            child: AnimatedContainer(
+              duration: Motion.of(context, Motion.base),
+              curve: Motion.enter,
+              decoration: BoxDecoration(
+                  color: on ? c.primaryContainer : c.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(Corners.small),
+                  border: Border.all(
+                      color: on ? c.primary : Colors.transparent, width: 1.5)),
+              child: Material(
+                type: MaterialType.transparency,
+                borderRadius: BorderRadius.circular(Corners.small),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () {
+                    if (!on) HapticFeedback.selectionClick();
+                    tap();
+                  },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 60),
+                    child: Padding(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      child: Row(children: [
+                        Expanded(
+                            child: Text(label,
+                                style: context.text.titleMedium?.copyWith(
+                                    color: on ? c.onPrimaryContainer : null))),
+                        const SizedBox(width: 12),
+                        Text(time,
+                            style: context.text.bodyLarge?.tnum.copyWith(
+                                color: on
+                                    ? c.onPrimaryContainer
+                                    : c.onSurfaceVariant)),
+                        if (on) ...[
+                          const SizedBox(width: 10),
+                          InkCheck(
+                              key: ValueKey('$hour:$minute'),
+                              size: 20,
+                              color: c.primary),
+                        ],
+                      ]),
+                    ),
                   ),
                 ),
               ),
@@ -279,6 +305,35 @@ class MomentPicker extends StatelessWidget {
   }
 }
 
+/// Where first run has got to: three short pen strokes, inked up to here.
+class _Steps extends StatelessWidget {
+  final int at;
+  const _Steps(this.at);
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Step ${at + 1} of 3',
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < 3; i++)
+            Transform.rotate(
+              angle: const [0.05, -0.03, 0.04][i],
+              child: AnimatedContainer(
+                duration: Motion.of(context, Motion.base),
+                curve: Motion.enter,
+                width: 5,
+                height: 20,
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                    color: i <= at
+                        ? context.colors.primary
+                        : context.sfl.tallyIdle,
+                    borderRadius: BorderRadius.circular(3)),
+              ),
+            ),
+        ]),
+      );
+}
+
 /// G1 to G4: connect, pick a moment, save one thing.
 class SetupFlow extends StatefulWidget {
   final VoidCallback onDone;
@@ -292,9 +347,15 @@ class _SetupFlowState extends State<SetupFlow> {
   final _address = TextEditingController(text: Settings.serverUrl);
   final _token = TextEditingController(text: Settings.token);
   int _step = Settings.isConfigured ? 2 : 0;
+  bool _back = false;
   bool _checking = false;
   ServerCheck? _result;
   int _hour = 8, _minute = 30;
+
+  void _go(int step) => setState(() {
+        _back = step < _step;
+        _step = step;
+      });
 
   Future<void> _connect() async {
     FocusScope.of(context).unfocus();
@@ -312,6 +373,7 @@ class _SetupFlowState extends State<SetupFlow> {
       setState(() {
         _result = r;
         _checking = false;
+        _back = false;
         _step = worthKnowing ? 1 : 2;
       });
     } else {
@@ -331,13 +393,19 @@ class _SetupFlowState extends State<SetupFlow> {
     } else {
       await Settings.setNotify(false);
     }
-    if (mounted) setState(() => _step = 3);
+    if (mounted) _go(3);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.text;
     final c = context.colors;
+    Widget art(Art a) => Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 20),
+          child: Align(
+              alignment: Alignment.centerLeft,
+              child: InkArt(a, height: 112, delay: Motion.base)),
+        );
     Widget head(String title, String line) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -349,18 +417,14 @@ class _SetupFlowState extends State<SetupFlow> {
     FilledButton main(String label, VoidCallback? tap) => FilledButton(
         style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
         onPressed: tap,
-        child: Text(label));
+        child: Text(label, textAlign: TextAlign.center));
 
     final List<Widget> body;
     final List<Widget> bottom;
     switch (_step) {
       case 0:
         body = [
-          const SizedBox(height: 28),
-          const Align(
-              alignment: Alignment.centerLeft,
-              child: Tally(total: 5, done: 5, height: 64, label: 'Save for Later')),
-          const SizedBox(height: 24),
+          art(Art.connect),
           head('Connect your server',
               'Your cards are made and kept on your own machine. This phone needs its address and token.'),
           ServerFields(
@@ -371,21 +435,22 @@ class _SetupFlowState extends State<SetupFlow> {
         ];
         bottom = [
           _checking
-              ? const SizedBox(
-                  height: 56,
-                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Ring(),
-                    SizedBox(width: 12),
-                    Text('Checking'),
-                  ]))
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 56),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Ring(),
+                          SizedBox(width: 12),
+                          Text('Checking'),
+                        ]),
+                  ))
               : main('Connect', _connect),
         ];
       case 1:
         body = [
-          const SizedBox(height: 28),
-          const Align(
-              alignment: Alignment.centerLeft,
-              child: Tally(total: 5, done: 5, height: 64, label: 'Save for Later')),
           const SizedBox(height: 24),
           Semantics(
               header: true, child: Text('You’re connected', style: t.displaySmall)),
@@ -393,14 +458,14 @@ class _SetupFlowState extends State<SetupFlow> {
           ...checkLines(context, _result!, _address.text),
         ];
         bottom = [
-          main('Next', () => setState(() => _step = 2)),
+          main('Next', () => _go(2)),
           TextButton(
-              onPressed: () => setState(() => _step = 0),
+              onPressed: () => _go(0),
               child: const Text('Change address or token')),
         ];
       case 2:
         body = [
-          const SizedBox(height: 40),
+          art(Art.moment),
           head('When do you have five quiet minutes?',
               'Pick something you already do every day. Your five cards arrive then, in one notification. The app sends no others.'),
           MomentPicker(
@@ -416,24 +481,33 @@ class _SetupFlowState extends State<SetupFlow> {
               () => _remind(true)),
           TextButton(
               onPressed: () => _remind(false),
-              child: const Text('No reminder, I’ll open it myself')),
+              child: const Text('No reminder, I’ll open it myself',
+                  textAlign: TextAlign.center)),
         ];
       default:
-        Widget line(IconData icon, String title, String text) => Padding(
-              padding: const EdgeInsets.only(bottom: 18),
+        Widget line(int n, String title, String text) => Padding(
+              padding: const EdgeInsets.only(bottom: 20),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                        color: c.primaryContainer, shape: BoxShape.circle),
-                    child: Icon(icon, color: c.onPrimaryContainer)),
+                ExcludeSemantics(
+                  child: Container(
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                          color: c.primaryContainer, shape: BoxShape.circle),
+                      child: Text('$n',
+                          textScaler: TextScaler.noScaling,
+                          style: t.labelLarge
+                              ?.copyWith(color: c.onPrimaryContainer))),
+                ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(title, style: t.titleMedium),
+                        Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(title, style: t.titleMedium)),
                         const SizedBox(height: 2),
                         Text(text,
                             style: t.bodyMedium
@@ -443,14 +517,14 @@ class _SetupFlowState extends State<SetupFlow> {
               ]),
             );
         body = [
-          const SizedBox(height: 40),
+          art(Art.share),
           head('Now save one thing',
               'Any post or video you want to come back to.'),
-          line(Icons.share_outlined, 'Tap Share in any app',
+          line(1, 'Tap Share in any app',
               'Instagram, YouTube, a browser, your gallery'),
-          line(Icons.add, 'Choose Save for Later',
+          line(2, 'Choose Save for Later',
               'Tap More if you don’t see it in the first row'),
-          line(Icons.push_pin_outlined, 'Pin it, so it’s always there',
+          line(3, 'Pin it, so it’s always there',
               'Touch and hold Save for Later in the share list, then tap Pin'),
         ];
         bottom = [
@@ -460,16 +534,40 @@ class _SetupFlowState extends State<SetupFlow> {
           }),
         ];
     }
+    final still = Motion.reduced(context);
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 600),
             child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 16, 8),
+                child: Row(children: [
+                  const Expanded(
+                      child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Wordmark(height: 28))),
+                  _Steps(_step <= 1 ? 0 : _step - 1),
+                ]),
+              ),
               Expanded(
-                child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    children: body),
+                child: PageTransitionSwitcher(
+                  duration: still ? Motion.fast : Motion.slow,
+                  reverse: _back,
+                  transitionBuilder: (child, a, b) => still
+                      ? FadeTransition(opacity: a, child: child)
+                      : SharedAxisTransition(
+                          animation: a,
+                          secondaryAnimation: b,
+                          transitionType: SharedAxisTransitionType.horizontal,
+                          fillColor: Colors.transparent,
+                          child: child),
+                  child: ListView(
+                      key: ValueKey(_step),
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                      children: body),
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),

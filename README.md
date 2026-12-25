@@ -11,8 +11,13 @@ citations. Your server, your data.
 
 | Today | A card | Library | Ask |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/screenshots/today.png" width="200" alt="Today screen: a batch of cards with the next one open for Archive, Later, Done or Read"> | <img src="docs/screenshots/card.png" width="200" alt="A card made from an Instagram reel: gist, then key points each tagged with its source, a caption or a video timestamp"> | <img src="docs/screenshots/library.png" width="200" alt="Library screen listing saved X, Instagram and article cards, with a notice for a post that needs screenshots"> | <img src="docs/screenshots/search.png" width="200" alt="Search screen answering a question from a saved paper, with numbered citations"> |
-| Five cards a day, one at a time | Every point shows where it came from | Everything you saved, by recency or topic | Answers from your own cards, with citations |
+| <img src="docs/screenshots/today.png" width="200" alt="Today screen: a deck with one card on top showing a generated cover, the title and the gist, with Archive, Later, Done and Read below"> | <img src="docs/screenshots/card.png" width="200" alt="A card made from an Instagram reel: cover, title, gist, then numbered key points each tagged with its source"> | <img src="docs/screenshots/library.png" width="200" alt="Library screen listing saved X, Instagram and article cards with covers, and one line for a post that needs screenshots"> | <img src="docs/screenshots/search.png" width="200" alt="Search screen answering a question from a saved reel, with numbered citations and the cited card below"> |
+| Five cards a day, as a deck you swipe | Every point shows where it came from | Everything you saved, by recency or topic | Answers from your own cards, with citations |
+
+| The end of the day | Today, dark | A card, dark |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/today-done.png" width="200" alt="The end of today's batch: a completed tally, a drawn cup, a short recap and the day's cards"> | <img src="docs/screenshots/today-dark.png" width="200" alt="Today screen in the dark theme"> | <img src="docs/screenshots/card-dark.png" width="200" alt="A card in the dark theme"> |
+| The batch ends, and says so | | |
 
 Screenshots are from the release build on an Android emulator, showing real saved items.
 
@@ -80,8 +85,11 @@ thin or garbled text are marked "May be incomplete".
 **Come back**
 
 - **Today:** up to five cards a day, chosen once and fixed for the day: cards due back first, then
-  new and old in turns.
+  new and old in turns. They come as a deck: swipe right for Done, left for Later, tap to read. The
+  same actions are buttons underneath.
 - Done, Later (comes back on a set date) and Archive.
+- The batch has an end. After the last card there is a short recap and, if you want it, one more
+  card. There are no streaks and no unread counts.
 - One daily notification.
 - A clean-up prompt, at most once a week, offering to archive cards still unread after 60 days.
 
@@ -333,6 +341,12 @@ Every call except `/health` needs `Authorization: Bearer <API_TOKEN>`. The shape
 The app follows the design in [`docs/design/app-spec.md`](docs/design/app-spec.md); the server shapes
 it relies on are in [`docs/design/server-changes.md`](docs/design/server-changes.md). The consumer
 research behind it is in [`reports/`](reports/).
+
+The look is warm paper neutrals with one indigo accent. Cards without a picture get a cover generated
+from their id, so the same card always looks the same. The illustrations, icons and logo are drawn
+in code for this app (`mobile/lib/ink.dart`, `mobile/lib/cover.dart`, `mobile/lib/brand.dart`), and
+all motion comes from one file (`mobile/lib/motion.dart`) that turns itself off when the phone asks
+for reduced motion.
 
 ## Limits, said plainly
 

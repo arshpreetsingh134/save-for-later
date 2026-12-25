@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The splash icon on Android 12 and later: the tally, faint at first, with
+     each stroke inked in turn. 108 units are shown at 288dp, and only the
+     middle two thirds are sure to be seen. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="288dp" android:height="288dp"
+            android:viewportWidth="108" android:viewportHeight="108">
+            <path
+                android:pathData="M34.75,37.2 L32.65,70.8 M47.35,35.8 L46.65,72.2 M59.95,37.2 L60.65,70.8 M73.95,35.8 L74.3,72.2 M28.1,64.5 L79.9,43.5"
+                android:strokeColor="@color/splash_idle"
+                android:strokeWidth="4.9"
+                android:strokeLineCap="round" />
+            <path
+                android:name="s1"
+                android:pathData="M34.75,37.2 L32.65,70.8"
+                android:strokeColor="@color/splash_ink"
+                android:strokeWidth="4.9"
+                android:strokeLineCap="round"
+                android:trimPathEnd="0" />
+            <path
+                android:name="s2"
+                android:pathData="M47.35,35.8 L46.65,72.2"
+                android:strokeColor="@color/splash_ink"
+                android:strokeWidth="4.9"
+                android:strokeLineCap="round"
+                android:trimPathEnd="0" />
+            <path
+                android:name="s3"
+                android:pathData="M59.95,37.2 L60.65,70.8"
+                android:strokeColor="@color/splash_ink"
+                android:strokeWidth="4.9"
+                android:strokeLineCap="round"
+                android:trimPathEnd="0" />
+            <path
+                android:name="s4"
+                android:pathData="M73.95,35.8 L74.3,72.2"
+                android:strokeColor="@color/splash_ink"
+                android:strokeWidth="4.9"
+                android:strokeLineCap="round"
+                android:trimPathEnd="0" />
+            <path
+                android:name="s5"
+                android:pathData="M28.1,64.5 L79.9,43.5"
+                android:strokeColor="@color/splash_ink"
+                android:strokeWidth="4.9"
+                android:strokeLineCap="round"
+                android:trimPathEnd="0" />
+        </vector>
+    </aapt:attr>
+    <target android:name="s1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="trimPathEnd"
+                android:valueFrom="0" android:valueTo="1"
+                android:valueType="floatType"
+                android:startOffset="0" android:duration="200"
+                android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+    <target android:name="s2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="trimPathEnd"
+                android:valueFrom="0" android:valueTo="1"
+                android:valueType="floatType"
+                android:startOffset="70" android:duration="200"
+                android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+    <target android:name="s3">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="trimPathEnd"
+                android:valueFrom="0" android:valueTo="1"
+                android:valueType="floatType"
+                android:startOffset="140" android:duration="200"
+                android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+    <target android:name="s4">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="trimPathEnd"
+                android:valueFrom="0" android:valueTo="1"
+                android:valueType="floatType"
+                android:startOffset="210" android:duration="200"
+                android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+    <target android:name="s5">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="trimPathEnd"
+                android:valueFrom="0" android:valueTo="1"
+                android:valueType="floatType"
+                android:startOffset="300" android:duration="260"
+                android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+</animated-vector>

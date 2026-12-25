@@ -9,7 +9,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../actions.dart';
 import '../api.dart';
 import '../hub.dart';
+import '../ink.dart';
 import '../models.dart';
+import '../motion.dart';
 import '../parts.dart';
 import '../queue.dart';
 import '../settings.dart';
@@ -33,7 +35,7 @@ class _NeedsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Needs you')),
-        body: ListView(children: [
+        body: ListView(padding: const EdgeInsets.only(top: 4, bottom: 24), children: [
           for (final i in items)
             CardRow(
                 item: i,
@@ -210,25 +212,25 @@ class _WaitingScreenState extends State<WaitingScreen> {
       body = _making();
       quiet = [
         if (i.sourceUrl != null)
-          (Icons.open_in_new, 'Open the original', _open, false),
-        (Icons.delete_outline, 'Delete', _delete, true),
+          (Icons.open_in_new_rounded, 'Open the original', _open, false),
+        (Icons.delete_outline_rounded, 'Delete', _delete, true),
       ];
     } else if (i.needsCapture && i.waitsByItself) {
       body = _paused();
       quiet = [
-        (Icons.info_outline, 'What went wrong', () => setState(() => _whyOpen = !_whyOpen), false),
-        (Icons.delete_outline, 'Delete', _delete, true),
+        (Icons.info_outline_rounded, 'What went wrong', () => setState(() => _whyOpen = !_whyOpen), false),
+        (Icons.delete_outline_rounded, 'Delete', _delete, true),
       ];
     } else if (i.needsCapture && i.isPost) {
       body = _screenshots();
       quiet = [
-        (Icons.refresh, 'Try the download again', _retry, false),
-        (Icons.info_outline, 'What went wrong', () => setState(() => _whyOpen = !_whyOpen), false),
-        (Icons.delete_outline, 'Delete', _delete, true),
+        (Icons.refresh_rounded, 'Try the download again', _retry, false),
+        (Icons.info_outline_rounded, 'What went wrong', () => setState(() => _whyOpen = !_whyOpen), false),
+        (Icons.delete_outline_rounded, 'Delete', _delete, true),
       ];
     } else {
       body = _unreadable();
-      quiet = [(Icons.delete_outline, 'Delete', _delete, true)];
+      quiet = [(Icons.delete_outline_rounded, 'Delete', _delete, true)];
     }
     final c = context.colors;
     return Scaffold(
@@ -238,30 +240,42 @@ class _WaitingScreenState extends State<WaitingScreen> {
           constraints: const BoxConstraints(maxWidth: 600),
           child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
             ...body,
-            if (_whyOpen) ...[
-              const SizedBox(height: 14),
-              Notice(
-                title: 'What went wrong',
-                body: [
-                  (i.error ?? '').isEmpty ? 'Your server gave no reason.' : i.error!,
-                  if (i.job != null && i.job!.lastTriedAt != null)
-                    'Tried ${i.job!.attempts} ${i.job!.attempts == 1 ? 'time' : 'times'}, last at ${clock(i.job!.lastTriedAt!, h24: h24(context))}.',
-                ].join('\n'),
-              ),
-            ],
-            const SizedBox(height: 20),
-            const Divider(),
+            AnimatedSize(
+              duration: Motion.of(context, Motion.base),
+              curve: Motion.enter,
+              alignment: Alignment.topCenter,
+              child: !_whyOpen
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Notice(
+                        title: 'What went wrong',
+                        body: [
+                          (i.error ?? '').isEmpty
+                              ? 'Your server gave no reason.'
+                              : i.error!,
+                          if (i.job != null && i.job!.lastTriedAt != null)
+                            'Tried ${i.job!.attempts} ${i.job!.attempts == 1 ? 'time' : 'times'}, last at ${clock(i.job!.lastTriedAt!, h24: h24(context))}.',
+                        ].join('\n'),
+                      ),
+                    ),
+            ),
+            // The quiet things, set apart by space.
+            const SizedBox(height: 32),
             for (final (icon, label, tap, red) in quiet)
               InkWell(
                 onTap: tap,
-                child: SizedBox(
-                  height: 52,
+                borderRadius: BorderRadius.circular(Corners.tile),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 52),
                   child: Row(children: [
                     Icon(icon, size: 22, color: red ? c.error : c.onSurfaceVariant),
                     const SizedBox(width: 14),
-                    Text(label,
-                        style: context.text.bodyLarge
-                            ?.copyWith(color: red ? c.error : null)),
+                    Expanded(
+                      child: Text(label,
+                          style: context.text.bodyLarge?.copyWith(
+                              color: red ? c.error : c.onSurfaceVariant)),
+                    ),
                   ]),
                 ),
               ),
@@ -270,6 +284,13 @@ class _WaitingScreenState extends State<WaitingScreen> {
       ),
     );
   }
+
+  /// The drawing at the top of each state, drawn as the page opens.
+  Widget _art(Art art) => Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 20),
+        child: Align(
+            alignment: Alignment.centerLeft, child: InkArt(art, height: 112)),
+      );
 
   Widget _lead(String suffix) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
@@ -300,16 +321,22 @@ class _WaitingScreenState extends State<WaitingScreen> {
         Padding(
           padding: const EdgeInsets.only(top: 22),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-              width: 32,
-              height: 32,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  color: done ? c.primaryContainer : c.onSurface,
-                  shape: BoxShape.circle),
-              child: done
-                  ? Icon(Icons.check, size: 18, color: c.onPrimaryContainer)
-                  : Text('$n', style: t.labelLarge?.copyWith(color: c.surface)),
+            ExcludeSemantics(
+              child: AnimatedContainer(
+                duration: Motion.of(context, Motion.base),
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                    color: done ? c.primary : c.primaryContainer,
+                    shape: BoxShape.circle),
+                child: done
+                    ? InkCheck(size: 18, color: c.onPrimary, stroke: 2.8)
+                    : Text('$n',
+                        textScaler: TextScaler.noScaling,
+                        style: t.labelLarge
+                            ?.copyWith(color: c.onPrimaryContainer)),
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -331,6 +358,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
     final openLabel = 'Open $_site'.trim();
     final addLabel = _reel ? 'Add the recording' : 'Add screenshots';
     return [
+      _art(Art.needsScreenshots),
       const Align(
           alignment: Alignment.centerLeft, child: YellowTag('Needs screenshots')),
       const SizedBox(height: 12),
@@ -351,11 +379,11 @@ class _WaitingScreenState extends State<WaitingScreen> {
         opened
             ? FilledButton.tonalIcon(
                 onPressed: _open,
-                icon: const Icon(Icons.open_in_new, size: 20),
+                icon: const Icon(Icons.open_in_new_rounded, size: 20),
                 label: Text(openLabel))
             : FilledButton.icon(
                 onPressed: _open,
-                icon: const Icon(Icons.open_in_new, size: 20),
+                icon: const Icon(Icons.open_in_new_rounded, size: 20),
                 label: Text(openLabel)),
         done: opened,
       ),
@@ -366,11 +394,11 @@ class _WaitingScreenState extends State<WaitingScreen> {
         opened
             ? FilledButton.icon(
                 onPressed: _add,
-                icon: const Icon(Icons.image_outlined, size: 20),
+                icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
                 label: Text(addLabel))
             : FilledButton.tonalIcon(
                 onPressed: _add,
-                icon: const Icon(Icons.image_outlined, size: 20),
+                icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
                 label: Text(addLabel)),
       ),
     ];
@@ -378,38 +406,41 @@ class _WaitingScreenState extends State<WaitingScreen> {
 
   // F3
   List<Widget> _making() {
-    final c = context.colors.surfaceContainerHighest;
     final err = (_item.error ?? '').toLowerCase();
     final ai = err.contains('llm call failed');
     return [
+      _art(Art.making),
       Padding(
-        padding: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.only(bottom: 10),
         child: KindLine(
             _item.sourceType,
             _added > 0
                 ? '$_kind, $_added ${_added == 1 ? 'file' : 'screenshots'} added'
                 : _kind),
       ),
-      const Align(alignment: Alignment.centerLeft, child: Ring(size: 28)),
-      const SizedBox(height: 12),
-      Semantics(
-          header: true,
-          child: Text(ai ? 'Waiting for the AI on your server' : 'Making your card',
-              style: context.text.headlineSmall)),
+      Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Expanded(
+          child: Semantics(
+              header: true,
+              child: Text(
+                  ai ? 'Waiting for the AI on your server' : 'Making your card',
+                  style: context.text.headlineSmall)),
+        ),
+        const SizedBox(width: 12),
+        const Ring(size: 28),
+      ]),
       _text(ai
           ? 'Your save is safe. The card gets made once the AI is running again.'
           : 'Usually one to two minutes. You don’t need to wait here, it will be in your library.'),
-      const SizedBox(height: 24),
-      ExcludeSemantics(
+      const SizedBox(height: 28),
+      // The shape of the card that is coming.
+      Breathing(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           for (final w in [0.8, 1.0, 0.95, 0.5])
-            FractionallySizedBox(
-              widthFactor: w,
-              child: Container(
-                  height: 16,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                      color: c, borderRadius: BorderRadius.circular(8))),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: FractionallySizedBox(
+                  widthFactor: w, child: const Bone(height: 16)),
             ),
         ]),
       ),
@@ -424,6 +455,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
     final selfRetry = _item.retryAt != null;
     final thing = _reel ? 'reel' : 'post';
     return [
+      _art(Art.moment),
       _lead('saved'),
       _title(sentences.first.replaceAll('.', '')),
       _text(sentences.length > 1
@@ -432,12 +464,12 @@ class _WaitingScreenState extends State<WaitingScreen> {
       const SizedBox(height: 16),
       if (selfRetry)
         Notice(
-            icon: Icons.info_outline,
+            icon: Icons.info_outline_rounded,
             title: 'You don’t have to do anything',
             body: 'Your server will try this $thing again when the pause ends.')
       else
         Notice(
-            icon: Icons.info_outline,
+            icon: Icons.info_outline_rounded,
             body: 'Try the download again after that.',
             actions: [('Try the download again', _retry)]),
       const SizedBox(height: 22),
@@ -449,7 +481,7 @@ class _WaitingScreenState extends State<WaitingScreen> {
       Wrap(spacing: 8, children: [
         FilledButton.tonalIcon(
             onPressed: _add,
-            icon: const Icon(Icons.image_outlined, size: 20),
+            icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
             label: Text(_reel ? 'Add a recording' : 'Add screenshots')),
         TextButton(onPressed: _open, child: Text('Open $_site'.trim())),
       ]),
@@ -499,16 +531,20 @@ class _WaitingScreenState extends State<WaitingScreen> {
                 : _item.sourceType == 'article'
                     ? 'Open the article'
                 : 'Open it ${_site.isEmpty ? '' : _site}'.trim(),
-            Icons.open_in_new,
+            Icons.open_in_new_rounded,
             _open
           ),
-        Fix.addScreenshots => ('Add screenshots of it', Icons.image_outlined, _add),
-        _ => ('Try again', Icons.refresh, _retry),
+        Fix.addScreenshots => (
+            'Add screenshots of it',
+            Icons.add_photo_alternate_outlined,
+            _add
+          ),
+        _ => ('Try again', Icons.refresh_rounded, _retry),
       };
       final child = Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, size: 20),
         const SizedBox(width: 8),
-        Text(label),
+        Flexible(child: Text(label, textAlign: TextAlign.center)),
       ]);
       return Padding(
         padding: const EdgeInsets.only(top: 10),
@@ -523,7 +559,11 @@ class _WaitingScreenState extends State<WaitingScreen> {
       );
     }
 
+    final waiting = raw.contains('timed out') ||
+        raw.contains('timeout') ||
+        raw.contains('llm call failed');
     return [
+      _art(waiting ? Art.offline : Art.nothingFound),
       _lead('saved'),
       _title(title),
       _text(text),
@@ -623,7 +663,7 @@ class _OrderScreenState extends State<OrderScreen> {
                   ),
                   child: Stack(fit: StackFit.expand, children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(Corners.tile),
                       child: Image.file(File(p),
                           fit: BoxFit.cover,
                           alignment: Alignment.topCenter,
@@ -639,10 +679,11 @@ class _OrderScreenState extends State<OrderScreen> {
                         height: 28,
                         alignment: Alignment.center,
                         decoration: const BoxDecoration(
-                            color: Color(0xE6242938), shape: BoxShape.circle),
+                            color: Color(0xE61C1917), shape: BoxShape.circle),
                         child: Text('${k + 1}',
-                            style: context.text.labelMedium
-                                ?.copyWith(color: const Color(0xFFF1F3FA))),
+                            textScaler: TextScaler.noScaling,
+                            style: context.text.labelMedium?.tnum
+                                .copyWith(color: Stone.s100)),
                       ),
                     ),
                     Positioned(
@@ -655,9 +696,9 @@ class _OrderScreenState extends State<OrderScreen> {
                           width: 28,
                           height: 28,
                           decoration: const BoxDecoration(
-                              color: Color(0xE6242938), shape: BoxShape.circle),
-                          child: const Icon(Icons.close,
-                              size: 16, color: Color(0xFFF1F3FA)),
+                              color: Color(0xE61C1917), shape: BoxShape.circle),
+                          child: const Icon(Icons.close_rounded,
+                              size: 16, color: Stone.s100),
                         ),
                       ),
                     ),
@@ -682,7 +723,7 @@ class _OrderScreenState extends State<OrderScreen> {
         ]),
       ]),
       bottomNavigationBar: Material(
-        color: c.surfaceContainer,
+        color: c.surface,
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),

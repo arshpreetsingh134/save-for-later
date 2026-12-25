@@ -1,22 +1,30 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../actions.dart';
+import '../deck.dart';
 import '../events.dart';
 import '../hub.dart';
+import '../ink.dart';
 import '../models.dart';
+import '../motion.dart';
+import '../open.dart';
+import '../parts.dart';
+import '../refresh.dart';
 import '../settings.dart';
 import '../tally.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../words.dart';
-import 'card_screen.dart';
 import 'waiting_screen.dart';
 
-/// Today: five cards, one of them next, and an end.
+/// What was just done to a card, shown under the tally with its way back.
+typedef _Note = ({String text, String? action, VoidCallback? onAction});
+
+/// Today: a small deck of cards, one of them on top, and an end.
 class DigestScreen extends StatefulWidget {
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenLibrary;
@@ -29,12 +37,22 @@ class DigestScreen extends StatefulWidget {
 
 class DigestScreenState extends State<DigestScreen> {
   final _scroll = ScrollController();
+  final _deck = GlobalKey<DeckState>();
   Timer? _poll;
+  Timer? _noteTimer;
+  _Note? _note;
+
+  /// The last card of the batch went while this screen was up: the end
+  /// screen then draws its closing stroke, once.
+  bool _celebrate = false;
+  bool _hadOpen = false;
+  bool _fetching = false;
 
   @override
   void initState() {
     super.initState();
     Hub.i.addListener(_changed);
+    _hadOpen = _open.isNotEmpty;
     _watch();
     Events.log('today_opened', origin: 'today');
   }
@@ -43,38 +61,87 @@ class DigestScreenState extends State<DigestScreen> {
   void dispose() {
     Hub.i.removeListener(_changed);
     _poll?.cancel();
+    _noteTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
 
+  List<Item> get _open =>
+      Hub.i.todayAll.where((i) => !i.isDealtWith).toList();
+
   void _changed() {
+    final open = _open.isNotEmpty;
+    if (_hadOpen && !open && Hub.i.today.isNotEmpty) _celebrate = true;
+    if (open) _celebrate = false;
+    _hadOpen = open;
     if (mounted) setState(() {});
     _watch();
   }
 
-  /// While the first card is being made, look again every 5 seconds.
+  /// While the first card is being made, look again every 5 seconds. Once
+  /// the batch is finished, find out whether "One more" has anything to give.
   void _watch() {
-    final waitingForFirst = Hub.i.loaded && Hub.i.today.isEmpty && Hub.i.making.isNotEmpty;
+    final hub = Hub.i;
+    final waitingForFirst = hub.loaded && hub.today.isEmpty && hub.making.isNotEmpty;
     if (waitingForFirst && _poll == null) {
       _poll = Timer.periodic(const Duration(seconds: 5), (_) => Hub.i.refresh());
     } else if (!waitingForFirst) {
       _poll?.cancel();
       _poll = null;
     }
+    if (hub.loaded && hub.today.isNotEmpty && _open.isEmpty && hub.moreToRead == null) {
+      hub.lookForMore();
+    }
   }
 
   void scrollToTop() {
-    if (_scroll.hasClients) {
-      _scroll.animateTo(0,
-          duration: Durations.medium2, curve: Easing.standard);
+    if (!_scroll.hasClients) return;
+    if (Motion.reduced(context)) {
+      _scroll.jumpTo(0);
+    } else {
+      _scroll.animateTo(0, duration: Motion.base, curve: Motion.enter);
     }
   }
 
   Future<void> refresh() => Hub.i.refresh();
 
-  void _open(Item item) => Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) =>
-          CardScreen(item: item, fromToday: true, origin: 'today')));
+  void _read(Item item, BuildContext from) => openCard(context,
+      item: item, fromToday: true, origin: 'today', from: from, radius: Corners.card);
+
+  void _reopen(BuildContext row, Item item) =>
+      openCard(context, item: item, fromToday: true, origin: 'today', from: row);
+
+  /// What a deal says. While there are cards left it is shown under the
+  /// tally, where it covers nothing; after the last one, at the bottom.
+  void _tell(String text, {String? action, VoidCallback? onAction}) {
+    if (!mounted || _open.isEmpty) {
+      say(text, action: action, onAction: onAction);
+      return;
+    }
+    messengerKey.currentState?.clearSnackBars();
+    _noteTimer?.cancel();
+    setState(() => _note = (text: text, action: action, onAction: onAction));
+    SemanticsService.sendAnnouncement(View.of(context), text, TextDirection.ltr);
+    // With TalkBack on it stays until the next thing happens.
+    if (!MediaQuery.accessibleNavigationOf(context)) {
+      _noteTimer = Timer(const Duration(seconds: 6), () {
+        if (mounted) setState(() => _note = null);
+      });
+    }
+  }
+
+  void _deal(Item item, Deal what) =>
+      deal(item, what, origin: 'today', tell: _tell);
+
+  Future<void> _oneMore() async {
+    if (_fetching) return;
+    setState(() => _fetching = true);
+    Events.log('one_more', origin: 'today');
+    final got = await Hub.i.oneMore();
+    if (!mounted) return;
+    setState(() => _fetching = false);
+    if (!got) say('Nothing else is waiting to be read.');
+  }
 
   Widget _settings() => IconButton(
         tooltip: 'Settings',
@@ -86,36 +153,38 @@ class DigestScreenState extends State<DigestScreen> {
   Widget build(BuildContext context) {
     final hub = Hub.i;
     final items = hub.today;
-    final open = items.where((i) => !i.isDealtWith).toList();
-    final dealt = items.where((i) => i.isDealtWith).toList();
-
-    List<Widget> children;
-    if (!hub.loaded) {
-      children = hub.offline ? _unreachable() : _firstLoad();
-    } else if (items.isEmpty) {
-      children = hub.libraryEmpty == true || hub.making.isNotEmpty
-          ? _firstDay()
-          : _nothingToRead();
-    } else if (open.isEmpty) {
-      children = _end(items);
-    } else {
-      children = _day(items, open, dealt);
-    }
+    final open = _open;
 
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: RefreshIndicator(
+        child: TallyRefresh(
           onRefresh: refresh,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 600),
-              child: ListView(
-                controller: _scroll,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 96),
-                children: children,
-              ),
+              child: LayoutBuilder(builder: (context, box) {
+                final Widget child;
+                if (!hub.loaded) {
+                  child = hub.offline ? _unreachable() : _firstLoad(box);
+                } else if (items.isEmpty) {
+                  child = hub.libraryEmpty == true || hub.making.isNotEmpty
+                      ? _firstDay()
+                      : _nothingToRead();
+                } else if (open.isEmpty) {
+                  child = _end(items);
+                } else {
+                  child = _day(items, open, box);
+                }
+                return SingleChildScrollView(
+                  controller: _scroll,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: box.maxHeight),
+                    child: child,
+                  ),
+                );
+              }),
             ),
           ),
         ),
@@ -123,26 +192,33 @@ class DigestScreenState extends State<DigestScreen> {
     );
   }
 
-  Widget _top(int total, int done, {bool tally = true}) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (tally)
-            Transform.translate(
-              offset: const Offset(-5, 0),
-              child: Tally(total: total, done: done, height: 56),
-            ),
-          const Spacer(),
+  /// The tally, where you are in it, and Settings.
+  Widget _top({int total = 5, int done = 0, String? place, bool tally = true}) =>
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 6, 8, 0),
+        child: Row(children: [
+          if (tally) Tally(total: total, done: done, height: 34),
+          const SizedBox(width: 12),
+          Expanded(
+            child: place == null
+                ? const SizedBox.shrink()
+                : Text(place,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.labelLarge?.tnum
+                        .copyWith(color: context.colors.onSurfaceVariant)),
+          ),
           _settings(),
         ]),
       );
 
   Widget _heading(String title, String line) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Semantics(
               header: true,
               child: Text(title, style: context.text.headlineMedium)),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
           Text(line,
               style: context.text.bodyMedium
                   ?.copyWith(color: context.colors.onSurfaceVariant)),
@@ -150,127 +226,223 @@ class DigestScreenState extends State<DigestScreen> {
       );
 
   // B1, B2, B5, I1
-  List<Widget> _day(List<Item> items, List<Item> open, List<Item> dealt) {
-    final now = DateTime.now();
-    final next = open.first;
-    final seconds = open.fold(0, (n, i) => n + (i.card?.readTimeS ?? 60));
-    return [
-      _top(items.length, dealt.length),
-      _heading(
-          todayHeading(
-              total: items.length, done: dealt.length, secondsLeft: seconds),
-          todayLine(now)),
-      if (Hub.i.offline)
-        OfflineLine(changes: Hub.i.changes, onRetry: refresh),
-      AnimatedSwitcher(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : Durations.medium2,
-        switchInCurve: Easing.standard,
-        child: NextCard(
-          key: ValueKey(next.id),
-          item: next,
-          onRead: () => _open(next),
-          onDone: () => deal(next, Deal.done, origin: 'today'),
-          onLater: () => deal(next, Deal.later, origin: 'today'),
-          onArchive: () => deal(next, Deal.archive, origin: 'today'),
-        ),
-      ),
-      const SizedBox(height: 6),
-      for (final i in open.skip(1)) _swipeRow(i),
-      if (items.length < 5 && dealt.isEmpty)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
-          child: Text(
-              'You’ve read everything else you saved. Anything you save now is ready to read in a minute or two, and shows up here tomorrow.',
-              style: context.text.bodyMedium
-                  ?.copyWith(color: context.colors.onSurfaceVariant)),
-        ),
-      if (dealt.isNotEmpty) ...[
-        const ListHeading('Earlier today'),
-        for (final i in dealt.reversed)
-          DealtRow(key: ValueKey('d${i.id}'), item: i, onTap: () => _open(i)),
-      ],
-    ];
-  }
-
-  Widget _swipeRow(Item i) {
+  Widget _day(List<Item> batch, List<Item> open, BoxConstraints box) {
     final c = context.colors;
-    Widget side(Color color, Color on, IconData icon, String word, bool left) =>
-        Container(
-          color: color,
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          alignment: left ? Alignment.centerLeft : Alignment.centerRight,
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (left) Icon(icon, color: on),
-            if (left) const SizedBox(width: 8),
-            Text(word, style: context.text.labelLarge?.copyWith(color: on)),
-            if (!left) const SizedBox(width: 8),
-            if (!left) Icon(icon, color: on),
-          ]),
-        );
-    return Semantics(
-      customSemanticsActions: {
-        const CustomSemanticsAction(label: 'Done'): () => deal(i, Deal.done, origin: 'today'),
-        const CustomSemanticsAction(label: 'Later'): () => deal(i, Deal.later, origin: 'today'),
-        const CustomSemanticsAction(label: 'Archive'): () =>
-            deal(i, Deal.archive, origin: 'today'),
-      },
-      child: Dismissible(
-        key: ValueKey('o${i.id}'),
-        background: side(c.primary, c.onPrimary, Icons.check, 'Done', true),
-        secondaryBackground:
-            side(c.secondary, c.onSecondary, Icons.schedule, 'Later', false),
-        onUpdate: (d) {
-          if (d.reached && !d.previousReached) HapticFeedback.lightImpact();
-        },
-        onDismissed: (dir) => deal(
-            i, dir == DismissDirection.startToEnd ? Deal.done : Deal.later,
-            origin: 'today'),
-        child: CardRow(item: i, date: 'today', onTap: () => _open(i)),
+    final t = context.text;
+    final next = open.first;
+    final extra = !batch.any((i) => i.id == next.id);
+    final dealt = batch.where((i) => i.isDealtWith).length;
+    final seconds = open.fold(0, (n, i) => n + (i.card?.readTimeS ?? 60));
+    final large = largeText(context);
+    final place =
+        todayPlace(index: dealt, total: batch.length, extra: extra);
+    final note = _note;
+    final still = Motion.reduced(context);
+
+    final status = AnimatedSwitcher(
+      duration: Motion.of(context, Motion.base),
+      switchInCurve: Motion.enter,
+      switchOutCurve: Motion.exit,
+      layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.centerLeft, children: [...previous, ?current]),
+      transitionBuilder: (child, a) => FadeTransition(
+        opacity: a,
+        child: SlideTransition(
+            position: Tween(
+                    begin: still ? Offset.zero : const Offset(0, 0.3),
+                    end: Offset.zero)
+                .animate(a),
+            child: child),
       ),
+      child: note == null
+          ? Align(
+              key: const ValueKey('date'),
+              alignment: Alignment.centerLeft,
+              child: Text(
+                  batch.length < 5 && dealt == 0 && !extra
+                      ? '${todayLine(DateTime.now())} · everything else is read'
+                      : '${todayLine(DateTime.now())} · ${timeLeft(seconds)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.bodyMedium?.tnum.copyWith(color: c.onSurfaceVariant)),
+            )
+          : Row(key: ValueKey(note.text), children: [
+              Expanded(
+                child: Text(note.text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.bodyMedium?.copyWith(color: c.onSurface)),
+              ),
+              if (note.action != null)
+                TextButton(
+                  onPressed: () {
+                    _noteTimer?.cancel();
+                    setState(() => _note = null);
+                    note.onAction?.call();
+                  },
+                  child: Text(note.action!),
+                ),
+            ]),
+    );
+
+    final read = FilledButton.icon(
+      style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+      onPressed: () => _read(next, _deck.currentContext ?? context),
+      icon: const Icon(Icons.menu_book_rounded, size: 20),
+      label: const Text('Read'),
+    );
+    final three = [
+      IconOver(
+          icon: Icons.archive_outlined,
+          label: 'Archive',
+          width: 64,
+          onTap: () => _deck.currentState?.send(Deal.archive)),
+      IconOver(
+          icon: Icons.schedule_rounded,
+          label: 'Later',
+          onTap: () => _deck.currentState?.send(Deal.later)),
+      IconOver(
+          icon: Icons.check_rounded,
+          label: 'Done',
+          onTap: () => _deck.currentState?.send(Deal.done)),
+    ];
+
+    // The deck fills the screen. When the text is large it is given a
+    // fair height instead, and the page scrolls.
+    final height = math.max(box.maxHeight, large ? 820.0 : 540.0);
+    return SizedBox(
+      height: height,
+      child: Column(children: [
+        _top(
+            total: batch.length,
+            done: dealt,
+            place: place),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48), child: status),
+        ),
+        if (Hub.i.offline) OfflineLine(changes: Hub.i.changes, onRetry: refresh),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Deck(
+              key: _deck,
+              items: open,
+              place: place,
+              onRead: _read,
+              onDeal: _deal,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 16, 12),
+          // At large text the three get a row of their own.
+          child: large
+              ? Column(children: [
+                  Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: three),
+                  const SizedBox(height: 8),
+                  SizedBox(width: double.infinity, child: read),
+                ])
+              : Row(children: [
+                  three[0],
+                  three[1],
+                  three[2],
+                  const SizedBox(width: 10),
+                  Expanded(child: read),
+                ]),
+        ),
+      ]),
     );
   }
 
-  // B4
-  List<Widget> _end(List<Item> items) {
+  // B4: the end of the day's batch.
+  Widget _end(List<Item> items) {
     final c = context.colors;
+    final t = context.text;
+    final all = Hub.i.todayAll;
     final time = TimeOfDay(hour: Settings.digestHour, minute: Settings.digestMinute)
         .format(context)
         .toLowerCase();
     final five = items.length == 5;
     final waiting = Hub.i.waiting.where((w) => w.needsYou).toList();
-    return [
+    final read = all.where((i) => i.isRead && !i.isArchived).toList();
+    final later = all.where((i) => i.isResting && !i.isRead && !i.isArchived).length;
+    final archived = all.where((i) => i.isArchived).length;
+    final recap = recapLine(
+        read: read.length,
+        later: later,
+        archived: archived,
+        seconds: read.fold(0, (n, i) => n + (i.card?.readTimeS ?? 60)));
+    final topics = recapTopics([for (final i in read) i.topic ?? '']);
+    final fresh = _celebrate;
+    var n = 0;
+    Widget step(Widget child) => Appear(index: n++, enabled: fresh, child: child);
+
+    return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+        padding: const EdgeInsets.fromLTRB(20, 6, 8, 0),
         child: Align(alignment: Alignment.centerRight, child: _settings()),
       ),
-      const SizedBox(height: 20),
-      Center(child: Tally(total: items.length, done: items.length, height: 160)),
-      const SizedBox(height: 30),
+      const SizedBox(height: 4),
+      Tally(
+          total: items.length,
+          done: items.length,
+          height: 72,
+          drawLast: fresh,
+          label: 'Today’s cards are done'),
+      const SizedBox(height: 8),
+      InkArt(Art.allDone,
+          height: 148,
+          animate: fresh,
+          delay: const Duration(milliseconds: 500)),
+      const SizedBox(height: 16),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 28),
         child: Column(children: [
-          Semantics(
+          step(Semantics(
             header: true,
-            child: Text(five ? 'That’s today’s five.' : 'That’s all for today.',
-                textAlign: TextAlign.center, style: context.text.displaySmall),
-          ),
-          const SizedBox(height: 8),
-          Text(
-              five
-                  ? (Settings.notify
-                      ? 'The next five are here at $time tomorrow.'
-                      : 'The next five are here tomorrow.')
-                  : 'Anything you save now shows up here tomorrow.',
+            child: Text('That’s today.',
+                textAlign: TextAlign.center, style: t.displaySmall),
+          )),
+          const SizedBox(height: 10),
+          if (recap.isNotEmpty)
+            step(Text(recap,
+                textAlign: TextAlign.center,
+                style: t.bodyLarge?.tnum.copyWith(color: c.onSurface))),
+          if (topics.isNotEmpty)
+            step(Text(topics,
+                textAlign: TextAlign.center,
+                style: t.bodyLarge?.copyWith(color: c.onSurfaceVariant))),
+          const SizedBox(height: 10),
+          step(Text(
+              nextBatchLine(five: five, notify: Settings.notify, time: time),
               textAlign: TextAlign.center,
-              style: context.text.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
+              style: t.bodyMedium?.tnum.copyWith(color: c.onSurfaceVariant))),
         ]),
       ),
-      const SizedBox(height: 30),
+      const SizedBox(height: 6),
+      // One more, for the days there is time for it. Asked for, never pushed.
+      SizedBox(
+        height: 48,
+        child: Hub.i.moreToRead == true
+            ? step(TextButton(
+                onPressed: _fetching ? null : _oneMore,
+                child: _fetching
+                    ? const Ring(size: 22)
+                    : const Text('One more'),
+              ))
+            : null,
+      ),
       if (Hub.i.offline) OfflineLine(changes: Hub.i.changes, onRetry: refresh),
-      for (final i in items)
-        DealtRow(key: ValueKey('e${i.id}'), item: i, onTap: () => _open(i)),
+      const ListHeading('Today’s cards'),
+      for (final i in all)
+        DealtRow(
+            key: ValueKey('e${i.id}'),
+            item: i,
+            onOpen: (row) => _reopen(row, i)),
       if (waiting.isNotEmpty) ...[
         const SizedBox(height: 14),
         NeedsRow(
@@ -283,15 +455,19 @@ class DigestScreenState extends State<DigestScreen> {
           onTap: () => openWaiting(context, waiting),
         ),
       ],
-    ];
+      const SizedBox(height: 96),
+    ]);
   }
 
   // B6
-  List<Widget> _firstDay() {
+  Widget _firstDay() {
     final c = context.colors;
     final making = Hub.i.making;
-    return [
-      _top(5, 0),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _top(),
+      const SizedBox(height: 8),
+      Center(
+          child: InkArt(making.isEmpty ? Art.share : Art.making, height: 132)),
       _heading(
           making.isEmpty ? 'Save your first thing' : 'Your first card is on its way',
           todayLine(DateTime.now())),
@@ -311,11 +487,12 @@ class DigestScreenState extends State<DigestScreen> {
           title: making.isEmpty
               ? 'How to save something'
               : 'Save something else while you wait'),
-    ];
+      const SizedBox(height: 96),
+    ]);
   }
 
   // B7
-  List<Widget> _nothingToRead() {
+  Widget _nothingToRead() {
     final b = Hub.i.batch;
     final now = DateTime.now();
     var line = 'You’re up to date.';
@@ -325,26 +502,12 @@ class DigestScreenState extends State<DigestScreen> {
           ? ' One card is resting until $day'
           : ' ${b.nextReturnCount} cards are resting. The next one is back $day';
     }
-    return [
-      _top(5, 0, tally: false),
+    return Column(children: [
+      _top(tally: false),
       if (Hub.i.offline) OfflineLine(changes: Hub.i.changes, onRetry: refresh),
-      const SizedBox(height: 56),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Column(children: [
-          Semantics(
-              header: true,
-              child: Text('Nothing to read today',
-                  textAlign: TextAlign.center,
-                  style: context.text.displaySmall)),
-          const SizedBox(height: 12),
-          Text(line,
-              textAlign: TextAlign.center,
-              style: context.text.bodyLarge
-                  ?.copyWith(color: context.colors.onSurfaceVariant)),
-        ]),
-      ),
-      const SizedBox(height: 44),
+      const SizedBox(height: 24),
+      Centered(art: Art.upToDate, title: 'Nothing to read today', body: line),
+      const SizedBox(height: 32),
       const HowToBox(title: 'To have something here tomorrow'),
       const SizedBox(height: 8),
       Center(
@@ -352,20 +515,65 @@ class DigestScreenState extends State<DigestScreen> {
             onPressed: widget.onOpenLibrary,
             child: const Text('Look through the library')),
       ),
-    ];
+      const SizedBox(height: 96),
+    ]);
   }
 
-  // B8
-  List<Widget> _firstLoad() => [
-        Semantics(label: 'Getting today’s cards', child: _top(5, 0)),
-        const SizedBox(height: 90),
-        const Bars(rows: 5),
-      ];
+  // B8: the shape of the deck, while the first answer is on its way.
+  Widget _firstLoad(BoxConstraints box) => Semantics(
+        label: 'Getting today’s cards',
+        child: SizedBox(
+          height: math.max(box.maxHeight, 540),
+          child: Column(children: [
+            _top(),
+            const SizedBox(height: 48),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 22),
+                child: Breathing(
+                  child: Container(
+                    decoration: BoxDecoration(
+                        color: context.sfl.card,
+                        borderRadius: BorderRadius.circular(Corners.card)),
+                    clipBehavior: Clip.antiAlias,
+                    child: const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 5, child: Bone(height: 0, radius: 0)),
+                          Expanded(
+                            flex: 6,
+                            child: Padding(
+                              padding: EdgeInsets.all(22),
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Bone(height: 12, width: 150, radius: 6),
+                                    SizedBox(height: 14),
+                                    Bone(height: 24, width: 240),
+                                    SizedBox(height: 18),
+                                    Bone(height: 14),
+                                    SizedBox(height: 10),
+                                    Bone(height: 14),
+                                    SizedBox(height: 10),
+                                    Bone(height: 14, width: 180),
+                                  ]),
+                            ),
+                          ),
+                        ]),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 76),
+          ]),
+        ),
+      );
 
-  List<Widget> _unreachable() => [
-        _top(5, 0),
-        const SizedBox(height: 60),
+  Widget _unreachable() => Column(children: [
+        _top(),
+        const SizedBox(height: 48),
         Centered(
+          art: Art.offline,
           title: Hub.i.wrongToken
               ? 'Your server doesn’t recognise this phone’s token.'
               : 'Can’t reach your server',
@@ -378,7 +586,7 @@ class DigestScreenState extends State<DigestScreen> {
                 onPressed: widget.onOpenSettings, child: const Text('Settings')),
           ],
         ),
-      ];
+      ]);
 }
 
 /// "Friday 1 January".

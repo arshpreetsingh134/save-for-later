@@ -8,8 +8,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../actions.dart';
 import '../api.dart';
 import '../background.dart';
+import '../brand.dart';
 import '../cache.dart';
 import '../hub.dart';
+import '../ink.dart';
 import '../models.dart';
 import '../parts.dart';
 import '../queue.dart';
@@ -42,7 +44,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _load() async {
     _saves = await ShareQueue.pendingCount();
-    _allowed = await Notifier.allowed();
+    try {
+      _allowed = await Notifier.allowed();
+    } catch (_) {
+      // Not knowable here; say nothing about it.
+    }
     _bytes = await Cache.bytes();
     if (mounted) setState(() {});
     try {
@@ -154,14 +160,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               const EdgeInsets.symmetric(horizontal: 24),
                           minTileHeight: 56,
                           title: const Text('Cards only'),
-                          trailing: const Icon(Icons.chevron_right),
+                          trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: () => run(false)),
                       ListTile(
                           contentPadding:
                               const EdgeInsets.symmetric(horizontal: 24),
                           minTileHeight: 56,
                           title: const Text('Cards and the full text'),
-                          trailing: const Icon(Icons.chevron_right),
+                          trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: () => run(true)),
                     ],
                   ]),
@@ -194,9 +200,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ? '${h.instagramFetchesToday} of ${h.igDailyCap} used today'
                     : '${h.instagramFetchesToday} used today';
 
-    Widget group(String s) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-          child: Semantics(header: true, child: Text(s, style: t.titleSmall)),
+    // A group: a quiet title, then its rows on one card. Space between
+    // groups does the work that rules used to.
+    Widget group(String title, List<Widget> rows) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 24, 4, 8),
+              child: Semantics(
+                  header: true,
+                  child: Text(title,
+                      style: t.titleSmall?.copyWith(color: c.onSurfaceVariant))),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                  color: context.sfl.card,
+                  borderRadius: BorderRadius.circular(Corners.card),
+                  boxShadow: context.sfl.lift),
+              child: Material(
+                type: MaterialType.transparency,
+                borderRadius: BorderRadius.circular(Corners.card),
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(children: rows),
+                ),
+              ),
+            ),
+          ]),
         );
     Widget row(IconData icon, String title,
             {String? line, Widget? trailing, VoidCallback? onTap}) =>
@@ -205,10 +236,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: line == null ? 56 : 68),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(children: [
                 ExcludeSemantics(
-                    child: Icon(icon, size: 24, color: c.onSurfaceVariant)),
+                    child: Icon(icon, size: 22, color: c.onSurfaceVariant)),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
@@ -216,15 +247,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(title, style: t.titleMedium),
-                        if (line != null)
+                        if (line != null) ...[
+                          const SizedBox(height: 2),
                           Text(line,
-                              style: t.bodyMedium
-                                  ?.copyWith(color: c.onSurfaceVariant)),
+                              style: t.bodyMedium?.tnum
+                                  .copyWith(color: c.onSurfaceVariant)),
+                        ],
                       ]),
                 ),
                 if (trailing != null) ...[const SizedBox(width: 8), trailing],
                 if (trailing == null && onTap != null)
-                  Icon(Icons.chevron_right, size: 20, color: c.onSurfaceVariant),
+                  Icon(Icons.chevron_right_rounded,
+                      size: 20, color: c.outline),
               ]),
             ),
           ),
@@ -232,96 +266,145 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text('Settings', style: t.titleLarge)),
-      body: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-        group('Today’s five'),
-        row(Icons.schedule, 'Arrives at $time',
-            line: momentName(Settings.digestHour, Settings.digestMinute),
-            onTap: _pickTime),
-        row(Icons.notifications_outlined, 'Daily notification',
-            line: Settings.notify && !_allowed
-                ? 'Notifications are off for this app'
-                : 'One a day, nothing else',
-            trailing: Switch(
-              value: Settings.notify,
-              onChanged: (v) async {
-                if (v) await Notifier.requestPermission();
-                await Settings.setNotify(v);
-                await Notifier.replan();
-                _load();
-              },
-            )),
-        const Divider(height: 17),
-        group('Your server'),
-        row(Icons.dns_outlined, connected,
-            line: h != null
-                ? '${h.name ?? Settings.serverUrl.replaceFirst(RegExp(r'^https?://'), '')}, checked just now'
-                : Settings.serverUrl.replaceFirst(RegExp(r'^https?://'), ''),
-            onTap: () async {
-              await Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const ServerScreen()));
-              _load();
-              Hub.i.refresh();
-            }),
-        row(
-            Icons.outbox_outlined,
-            _saves == 0
-                ? 'Nothing waiting to send'
-                : '$_saves ${_saves == 1 ? 'save' : 'saves'} waiting to send',
-            onTap: () async {
-              await Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const WaitingToSendScreen()));
-              _load();
-            }),
-        if (ig != null)
-          row(Icons.photo_library_outlined,
-              h!.igSignedIn == false || (paused != null && paused.isAfter(DateTime.now()))
-                  ? 'Instagram downloads'
-                  : 'Instagram downloads on',
-              line: ig),
-        row(Icons.download_outlined, 'Export all cards',
-            line: 'A zip of Markdown files', onTap: _export),
-        const Divider(height: 17),
-        group('This phone'),
-        row(Icons.smartphone, 'Keep recent cards offline',
-            line:
-                'Today’s five and the last 100, ${(_bytes / 1048576).toStringAsFixed(_bytes > 10485760 ? 0 : 1)} MB',
-            trailing: Switch(
-              value: Settings.keepOffline,
-              onChanged: (v) async {
-                await Settings.setKeepOffline(v);
-                if (!v) await Cache.dropCards();
-                _load();
-              },
-            )),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
-          child: Text('Theme', style: t.titleMedium),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+            group('Today’s five', [
+              row(Icons.schedule_rounded, 'Arrives at $time',
+                  line: momentName(Settings.digestHour, Settings.digestMinute),
+                  onTap: _pickTime),
+              row(Icons.notifications_none_rounded, 'Daily notification',
+                  line: Settings.notify && !_allowed
+                      ? 'Notifications are off for this app'
+                      : 'One a day, nothing else',
+                  trailing: Switch(
+                    value: Settings.notify,
+                    onChanged: (v) async {
+                      if (v) await Notifier.requestPermission();
+                      await Settings.setNotify(v);
+                      await Notifier.replan();
+                      _load();
+                    },
+                  )),
+              if (Settings.notify && !_allowed)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 42),
+                    child: TextButton(
+                        onPressed: () => launchUrl(Uri.parse(
+                                'package:dev.saveforlater.save_for_later'))
+                            .catchError((_) => false),
+                        child: const Text('Open Android’s settings for this app')),
+                  ),
+                ),
+            ]),
+            group('Your server', [
+              row(Icons.dns_outlined, connected,
+                  line: h != null
+                      ? '${h.name ?? Settings.serverUrl.replaceFirst(RegExp(r'^https?://'), '')}, checked just now'
+                      : Settings.serverUrl.replaceFirst(RegExp(r'^https?://'), ''),
+                  onTap: () async {
+                    await Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => const ServerScreen()));
+                    _load();
+                    Hub.i.refresh();
+                  }),
+              row(
+                  Icons.outbox_outlined,
+                  _saves == 0
+                      ? 'Nothing waiting to send'
+                      : '$_saves ${_saves == 1 ? 'save' : 'saves'} waiting to send',
+                  onTap: () async {
+                    await Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => const WaitingToSendScreen()));
+                    _load();
+                  }),
+              if (ig != null)
+                row(
+                    Icons.photo_library_outlined,
+                    h!.igSignedIn == false ||
+                            (paused != null && paused.isAfter(DateTime.now()))
+                        ? 'Instagram downloads'
+                        : 'Instagram downloads on',
+                    line: ig),
+              row(Icons.download_rounded, 'Export all cards',
+                  line: 'A zip of Markdown files', onTap: _export),
+            ]),
+            group('This phone', [
+              row(Icons.smartphone_rounded, 'Keep recent cards offline',
+                  line:
+                      'Today’s five and the last 100, ${(_bytes / 1048576).toStringAsFixed(_bytes > 10485760 ? 0 : 1)} MB',
+                  trailing: Switch(
+                    value: Settings.keepOffline,
+                    onChanged: (v) async {
+                      await Settings.setKeepOffline(v);
+                      if (!v) await Cache.dropCards();
+                      _load();
+                    },
+                  )),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                child: Row(children: [
+                  ExcludeSemantics(
+                      child: Icon(Icons.contrast_rounded,
+                          size: 22, color: c.onSurfaceVariant)),
+                  const SizedBox(width: 16),
+                  Text('Theme', style: t.titleMedium),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                // On a card, the dark track needs to be a step lighter than
+                // the card it sits on.
+                child: Theme(
+                  data: Theme.of(context).copyWith(extensions: [
+                    context.sfl.copyWith(
+                        track: Theme.of(context).brightness == Brightness.dark
+                            ? Stone.s800
+                            : null),
+                  ]),
+                  child: Segmented(
+                    label: 'Theme',
+                    options: const ['Same as phone', 'Light', 'Dark'],
+                    selected: const ['system', 'light', 'dark']
+                        .indexOf(Settings.themeMode.value),
+                    onSelected: (i) async {
+                      await Settings.setTheme(
+                          const ['system', 'light', 'dark'][i]);
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                ),
+              ),
+            ]),
+            group('About', [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Wordmark(height: 30),
+                      const SizedBox(height: 12),
+                      Text(
+                          'Five saved cards a day, made and kept on your own server.',
+                          style: t.bodyMedium
+                              ?.copyWith(color: c.onSurfaceVariant)),
+                    ]),
+              ),
+              row(Icons.description_outlined, 'Licences',
+                  line: 'Fonts and open-source packages',
+                  onTap: () => showLicensePage(
+                      context: context,
+                      applicationName: 'Save for Later',
+                      applicationIcon: const Padding(
+                          padding: EdgeInsets.only(top: 12, bottom: 8),
+                          child: AppMark(size: 64)))),
+            ]),
+          ]),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Segmented(
-            label: 'Theme',
-            options: const ['Same as phone', 'Light', 'Dark'],
-            selected: const ['system', 'light', 'dark']
-                .indexOf(Settings.themeMode.value),
-            onSelected: (i) async {
-              await Settings.setTheme(const ['system', 'light', 'dark'][i]);
-              if (mounted) setState(() {});
-            },
-          ),
-        ),
-        if (Settings.notify && !_allowed)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                  onPressed: () => launchUrl(Uri.parse(
-                      'package:dev.saveforlater.save_for_later')).catchError((_) => false),
-                  child: const Text('Open Android’s settings for this app')),
-            ),
-          ),
-      ]),
+      ),
     );
   }
 }
@@ -382,7 +465,7 @@ class _ServerScreenState extends State<ServerScreen> {
         const SizedBox(height: 20),
         SizedBox(
           width: double.infinity,
-          child: OutlinedButton(
+          child: FilledButton(
             onPressed: _checking ? null : _test,
             child: _checking
                 ? const Row(mainAxisSize: MainAxisSize.min, children: [
@@ -398,9 +481,12 @@ class _ServerScreenState extends State<ServerScreen> {
         if (r != null && r.ok)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text('Saved.',
-                style: context.text.bodyMedium
-                    ?.copyWith(color: context.colors.onSurfaceVariant)),
+            child: Semantics(
+              liveRegion: true,
+              child: Text('Saved.',
+                  style: context.text.bodyMedium
+                      ?.copyWith(color: context.colors.onSurfaceVariant)),
+            ),
           ),
         if (_saves > 0)
           Padding(
@@ -478,9 +564,13 @@ class _WaitingToSendScreenState extends State<WaitingToSendScreen> {
       appBar: AppBar(title: Text('Waiting to send', style: t.titleLarge)),
       body: _saves != null && saves.isEmpty && _changes == 0
           ? const Center(
-              child: Centered(
-                  title: 'Nothing is waiting',
-                  body: 'Everything you saved has reached your server.'))
+              child: Padding(
+                padding: EdgeInsets.only(bottom: 80),
+                child: Centered(
+                    art: Art.allSent,
+                    title: 'Nothing is waiting',
+                    body: 'Everything you saved has reached your server.'),
+              ))
           : ListView(padding: const EdgeInsets.only(bottom: 24), children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
@@ -503,15 +593,16 @@ class _WaitingToSendScreenState extends State<WaitingToSendScreen> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: t.titleMedium),
+                              const SizedBox(height: 2),
                               Text(
                                   '${savedAt(s.at, now, h24: h24(context)).replaceFirstMapped(RegExp(r'^.'), (m) => m[0]!.toUpperCase())}${s.kind == 'files' ? ' · ${(s.bytes / 1048576).toStringAsFixed(1)} MB' : ''}',
-                                  style: t.bodySmall
-                                      ?.copyWith(color: c.onSurfaceVariant)),
+                                  style: t.bodySmall?.tnum
+                                      .copyWith(color: c.onSurfaceVariant)),
                             ]),
                       ),
                       IconButton(
                         tooltip: 'Remove ${_name(s)}',
-                        icon: const Icon(Icons.close),
+                        icon: const Icon(Icons.close_rounded),
                         onPressed: () async {
                           await ShareQueue.remove(s.id);
                           await _load();
@@ -530,9 +621,12 @@ class _WaitingToSendScreenState extends State<WaitingToSendScreen> {
                       style: t.bodyMedium),
                 ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Notice(
-                  icon: token ? Icons.warning_amber_rounded : Icons.info_outline,
+                  yellow: token,
+                  icon: token
+                      ? Icons.error_outline_rounded
+                      : Icons.info_outline_rounded,
                   title: tried == null
                       ? null
                       : 'Last tried ${_ago(now.difference(tried))}',

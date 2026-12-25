@@ -1,82 +1,113 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-// Colours: ballpoint blue on cool paper. Blue is for things you can press and
-// strokes you have earned. Yellow (tertiaryContainer) only ever means "look at
-// this": May be incomplete, Needs screenshots. Red is for something that can't
-// go on or can't be undone.
+import 'motion.dart';
+
+// Quiet paper, living ink. Warm neutrals (Tailwind's stone) for every
+// surface, and one accent: indigo, for things you can press and strokes you
+// have earned. Amber only ever means "look at this" (May be incomplete, Needs
+// screenshots) and is used small. Red is for something that can't go on or
+// can't be undone. Each pair used for text is WCAG AA or better.
+
+abstract final class Stone {
+  static const s50 = Color(0xFFFAFAF9);
+  static const s100 = Color(0xFFF5F5F4);
+  static const s200 = Color(0xFFE7E5E4);
+  static const s300 = Color(0xFFD6D3D1);
+  static const s400 = Color(0xFFA8A29E);
+  static const s500 = Color(0xFF78716C);
+  static const s600 = Color(0xFF57534E);
+  static const s700 = Color(0xFF44403C);
+  static const s800 = Color(0xFF292524);
+  static const s900 = Color(0xFF1C1917);
+  static const s950 = Color(0xFF0C0A09);
+}
+
+abstract final class Indigo {
+  static const i50 = Color(0xFFEEF2FF);
+  static const i100 = Color(0xFFE0E7FF);
+  static const i200 = Color(0xFFC7D2FE);
+  static const i300 = Color(0xFFA5B4FC);
+  static const i400 = Color(0xFF818CF8);
+  static const i600 = Color(0xFF4F46E5);
+  static const i700 = Color(0xFF4338CA);
+  static const i800 = Color(0xFF3730A3);
+  static const i900 = Color(0xFF312E81);
+  static const i950 = Color(0xFF1E1B4B);
+}
 
 const lightScheme = ColorScheme(
   brightness: Brightness.light,
-  primary: Color(0xFF2540C4),
+  primary: Indigo.i600,
   onPrimary: Color(0xFFFFFFFF),
-  primaryContainer: Color(0xFFDEE3FF),
-  onPrimaryContainer: Color(0xFF0B1B6B),
-  secondary: Color(0xFF4A5268),
+  primaryContainer: Indigo.i50,
+  onPrimaryContainer: Indigo.i700,
+  secondary: Stone.s600,
   onSecondary: Color(0xFFFFFFFF),
-  secondaryContainer: Color(0xFFE1E5F3),
-  onSecondaryContainer: Color(0xFF1B2236),
-  tertiary: Color(0xFF6A5400),
+  secondaryContainer: Stone.s200,
+  onSecondaryContainer: Stone.s900,
+  tertiary: Color(0xFFB45309), // amber-700
   onTertiary: Color(0xFFFFFFFF),
-  tertiaryContainer: Color(0xFFFFE27A),
-  onTertiaryContainer: Color(0xFF2B2200),
-  error: Color(0xFFB3261E),
+  tertiaryContainer: Color(0xFFFEF3C7), // amber-100
+  onTertiaryContainer: Color(0xFF78350F), // amber-900
+  error: Color(0xFFB91C1C), // red-700
   onError: Color(0xFFFFFFFF),
-  errorContainer: Color(0xFFFBE2DF),
-  onErrorContainer: Color(0xFF5B120D),
-  surface: Color(0xFFF5F6FA),
-  onSurface: Color(0xFF161A26),
-  onSurfaceVariant: Color(0xFF4D5468),
-  outline: Color(0xFF747B91),
-  outlineVariant: Color(0xFFD3D8E5),
+  errorContainer: Color(0xFFFEE2E2), // red-100
+  onErrorContainer: Color(0xFF7F1D1D), // red-900
+  surface: Stone.s50,
+  onSurface: Stone.s900,
+  onSurfaceVariant: Stone.s600,
+  outline: Stone.s500,
+  outlineVariant: Stone.s200,
   surfaceContainerLowest: Color(0xFFFFFFFF),
-  surfaceContainerLow: Color(0xFFFAFBFE),
-  surfaceContainer: Color(0xFFECEEF6),
-  surfaceContainerHigh: Color(0xFFE5E8F2),
-  surfaceContainerHighest: Color(0xFFDDE1ED),
-  inverseSurface: Color(0xFF242938),
-  onInverseSurface: Color(0xFFF1F3FA),
-  inversePrimary: Color(0xFFBAC4FF),
+  surfaceContainerLow: Color(0xFFFFFFFF),
+  surfaceContainer: Stone.s100,
+  surfaceContainerHigh: Stone.s100,
+  surfaceContainerHighest: Stone.s200,
+  inverseSurface: Stone.s800,
+  onInverseSurface: Stone.s100,
+  inversePrimary: Indigo.i300,
   surfaceTint: Color(0x00000000),
 );
 
 const darkScheme = ColorScheme(
   brightness: Brightness.dark,
-  primary: Color(0xFFBAC4FF),
-  onPrimary: Color(0xFF0C1C78),
-  primaryContainer: Color(0xFF2A3D9E),
-  onPrimaryContainer: Color(0xFFE1E5FF),
-  secondary: Color(0xFFC1C7DB),
-  onSecondary: Color(0xFF2A3042),
-  secondaryContainer: Color(0xFF343B51),
-  onSecondaryContainer: Color(0xFFE0E4F3),
-  tertiary: Color(0xFFF0CE52),
-  onTertiary: Color(0xFF382D00),
-  tertiaryContainer: Color(0xFF4B3E08),
-  onTertiaryContainer: Color(0xFFFFE79A),
-  error: Color(0xFFFFB4AB),
-  onError: Color(0xFF690005),
-  errorContainer: Color(0xFF5C1813),
-  onErrorContainer: Color(0xFFFFDAD5),
-  surface: Color(0xFF10131C),
-  onSurface: Color(0xFFE6E9F3),
-  onSurfaceVariant: Color(0xFFB3B9CC),
-  outline: Color(0xFF868DA3),
-  outlineVariant: Color(0xFF333A4D),
-  surfaceContainerLowest: Color(0xFF0B0E15),
-  surfaceContainerLow: Color(0xFF181C28),
-  surfaceContainer: Color(0xFF1C212E),
-  surfaceContainerHigh: Color(0xFF252B3A),
-  surfaceContainerHighest: Color(0xFF2F3647),
-  inverseSurface: Color(0xFFE6E9F3),
-  onInverseSurface: Color(0xFF242938),
-  inversePrimary: Color(0xFF2540C4),
+  primary: Indigo.i400,
+  onPrimary: Indigo.i950,
+  primaryContainer: Color(0xFF272554),
+  onPrimaryContainer: Indigo.i200,
+  secondary: Stone.s400,
+  onSecondary: Stone.s900,
+  secondaryContainer: Stone.s700,
+  onSecondaryContainer: Stone.s100,
+  tertiary: Color(0xFFFBBF24), // amber-400
+  onTertiary: Color(0xFF451A03),
+  tertiaryContainer: Color(0xFF451A03), // amber-950
+  onTertiaryContainer: Color(0xFFFDE68A), // amber-200
+  error: Color(0xFFFCA5A5), // red-300
+  onError: Color(0xFF450A0A),
+  errorContainer: Color(0xFF450A0A),
+  onErrorContainer: Color(0xFFFECACA), // red-200
+  surface: Stone.s950,
+  onSurface: Stone.s100,
+  onSurfaceVariant: Stone.s400,
+  outline: Stone.s500,
+  outlineVariant: Stone.s800,
+  surfaceContainerLowest: Color(0xFF000000),
+  surfaceContainerLow: Stone.s900,
+  surfaceContainer: Stone.s900,
+  surfaceContainerHigh: Stone.s800,
+  surfaceContainerHighest: Stone.s700,
+  inverseSurface: Stone.s100,
+  onInverseSurface: Stone.s900,
+  inversePrimary: Indigo.i600,
   surfaceTint: Color(0x00000000),
 );
 
 /// Colours and shadows that Material has no role for: `context.sfl.card`.
 @immutable
 class SflColors extends ThemeExtension<SflColors> {
-  /// The next card on Today, an answer, text fields, unchosen options.
+  /// Cards, an answer, text fields, unchosen options.
   final Color card;
 
   /// Bottom sheets and dialogs.
@@ -85,7 +116,7 @@ class SflColors extends ThemeExtension<SflColors> {
   /// The overflow menu.
   final Color menu;
 
-  /// Tally strokes that aren't drawn yet.
+  /// Tally strokes that aren't drawn yet, and skeleton bars.
   final Color tallyIdle;
 
   /// The dot on the Library tab.
@@ -95,8 +126,14 @@ class SflColors extends ThemeExtension<SflColors> {
   final Color track;
   final Color trackChosen;
 
-  /// Under sheets, menus and messages. Cards never have a shadow.
+  /// Ink for illustrations: the stone line, and what it is drawn on.
+  final Color ink;
+
+  /// Under sheets, menus, messages and the hero card. Rows never have one.
   final List<BoxShadow> shadow;
+
+  /// A softer one, under small floating things.
+  final List<BoxShadow> lift;
 
   const SflColors({
     required this.card,
@@ -106,32 +143,65 @@ class SflColors extends ThemeExtension<SflColors> {
     required this.needsDot,
     required this.track,
     required this.trackChosen,
+    required this.ink,
     required this.shadow,
+    required this.lift,
   });
 
   static const light = SflColors(
     card: Color(0xFFFFFFFF),
     sheet: Color(0xFFFFFFFF),
     menu: Color(0xFFFFFFFF),
-    tallyIdle: Color(0xFFC5CBDC),
-    needsDot: Color(0xFFD99E00),
-    track: Color(0xFFE5E8F2),
+    tallyIdle: Stone.s300,
+    needsDot: Color(0xFFD97706), // amber-600
+    track: Stone.s200,
     trackChosen: Color(0xFFFFFFFF),
+    ink: Stone.s800,
     shadow: [
-      BoxShadow(offset: Offset(0, 6), blurRadius: 24, color: Color(0x2E141A32)),
+      BoxShadow(offset: Offset(0, 1), blurRadius: 2, color: Color(0x0A1C1917)),
+      BoxShadow(
+          offset: Offset(0, 14),
+          blurRadius: 36,
+          spreadRadius: -6,
+          color: Color(0x244F46E5)),
+      BoxShadow(
+          offset: Offset(0, 6),
+          blurRadius: 16,
+          spreadRadius: -4,
+          color: Color(0x141C1917)),
+    ],
+    lift: [
+      BoxShadow(offset: Offset(0, 1), blurRadius: 2, color: Color(0x0F1C1917)),
+      BoxShadow(
+          offset: Offset(0, 4),
+          blurRadius: 12,
+          spreadRadius: -2,
+          color: Color(0x141C1917)),
     ],
   );
 
   static const dark = SflColors(
-    card: Color(0xFF181C28),
-    sheet: Color(0xFF1C212E),
-    menu: Color(0xFF252B3A),
-    tallyIdle: Color(0xFF434B62),
-    needsDot: Color(0xFFF0CE52),
-    track: Color(0xFF1C212E),
-    trackChosen: Color(0xFF343B51),
+    card: Stone.s900,
+    sheet: Stone.s900,
+    menu: Stone.s800,
+    tallyIdle: Stone.s700,
+    needsDot: Color(0xFFFBBF24),
+    track: Stone.s900,
+    trackChosen: Stone.s700,
+    ink: Stone.s300,
     shadow: [
-      BoxShadow(offset: Offset(0, 6), blurRadius: 24, color: Color(0x80000000)),
+      BoxShadow(
+          offset: Offset(0, 14),
+          blurRadius: 36,
+          spreadRadius: -6,
+          color: Color(0x99000000)),
+    ],
+    lift: [
+      BoxShadow(
+          offset: Offset(0, 4),
+          blurRadius: 12,
+          spreadRadius: -2,
+          color: Color(0x80000000)),
     ],
   );
 
@@ -144,7 +214,9 @@ class SflColors extends ThemeExtension<SflColors> {
     Color? needsDot,
     Color? track,
     Color? trackChosen,
+    Color? ink,
     List<BoxShadow>? shadow,
+    List<BoxShadow>? lift,
   }) =>
       SflColors(
         card: card ?? this.card,
@@ -154,7 +226,9 @@ class SflColors extends ThemeExtension<SflColors> {
         needsDot: needsDot ?? this.needsDot,
         track: track ?? this.track,
         trackChosen: trackChosen ?? this.trackChosen,
+        ink: ink ?? this.ink,
         shadow: shadow ?? this.shadow,
+        lift: lift ?? this.lift,
       );
 
   @override
@@ -168,7 +242,9 @@ class SflColors extends ThemeExtension<SflColors> {
           needsDot: Color.lerp(needsDot, other.needsDot, t)!,
           track: Color.lerp(track, other.track, t)!,
           trackChosen: Color.lerp(trackChosen, other.trackChosen, t)!,
+          ink: Color.lerp(ink, other.ink, t)!,
           shadow: BoxShadow.lerpList(shadow, other.shadow, t)!,
+          lift: BoxShadow.lerpList(lift, other.lift, t)!,
         );
 }
 
@@ -176,6 +252,15 @@ extension SflTheme on BuildContext {
   ColorScheme get colors => Theme.of(this).colorScheme;
   TextTheme get text => Theme.of(this).textTheme;
   SflColors get sfl => Theme.of(this).extension<SflColors>()!;
+}
+
+/// One radius family: cards 24 (20 for small ones), buttons and fields 16,
+/// chips and tags fully round.
+abstract final class Corners {
+  static const card = 24.0;
+  static const small = 20.0;
+  static const button = 16.0;
+  static const tile = 14.0;
 }
 
 // Type. Both files are variable fonts bundled with the app; Flutter sets their
@@ -194,26 +279,34 @@ TextStyle _style(String family, double size, double line, FontWeight weight,
       leadingDistribution: TextLeadingDistribution.even,
     );
 
+/// Figures that all take the same width, for times, counts and dates.
+extension Tabular on TextStyle {
+  TextStyle get tnum =>
+      copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+}
+
 /// Three styles that TextTheme has no slot for.
 abstract final class SflText {
-  /// The gist on an open card, and a note's own words.
-  static final gist = _style(_body, 19, 28, FontWeight.w400);
+  /// The gist on an open card, and a note's own words: a lead paragraph.
+  static final gist = _style(_body, 19, 30, FontWeight.w400);
 
   /// A written answer in Search.
-  static final answer = _style(_body, 18, 29, FontWeight.w400);
+  static final answer = _style(_body, 17, 27, FontWeight.w400);
 
   /// Labels on chips.
   static final chip = _style(_body, 14, 20, FontWeight.w600);
 }
 
+// Display with tight tracking and real size contrast; body at 16 with a
+// relaxed line. Supporting text is set apart by colour, not by going smaller.
 final _text = TextTheme(
-  displaySmall: _style(_heading, 34, 40, FontWeight.w700, -0.6),
-  headlineMedium: _style(_heading, 28, 34, FontWeight.w700, -0.4),
-  headlineSmall: _style(_heading, 25, 31, FontWeight.w700, -0.3),
-  titleLarge: _style(_heading, 21, 27, FontWeight.w700, -0.2),
-  titleMedium: _style(_heading, 17, 22, FontWeight.w600, -0.1),
-  titleSmall: _style(_heading, 15, 20, FontWeight.w700),
-  bodyLarge: _style(_body, 17, 25, FontWeight.w400),
+  displaySmall: _style(_heading, 32, 36, FontWeight.w700, -1.0),
+  headlineMedium: _style(_heading, 28, 32, FontWeight.w700, -0.8),
+  headlineSmall: _style(_heading, 24, 29, FontWeight.w700, -0.6),
+  titleLarge: _style(_heading, 20, 25, FontWeight.w700, -0.4),
+  titleMedium: _style(_heading, 17, 22, FontWeight.w600, -0.25),
+  titleSmall: _style(_heading, 14, 20, FontWeight.w600, -0.1),
+  bodyLarge: _style(_body, 16, 25, FontWeight.w400),
   bodyMedium: _style(_body, 15, 22, FontWeight.w400),
   bodySmall: _style(_body, 13, 18, FontWeight.w400),
   labelLarge: _style(_body, 15, 20, FontWeight.w600),
@@ -231,8 +324,9 @@ ThemeData appTheme(Brightness b) {
   RoundedRectangleBorder round(double r) =>
       RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
   OutlineInputBorder field(Color color, double width) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(Corners.button),
       borderSide: BorderSide(color: color, width: width));
+  final pressed = c.primary.withValues(alpha: light ? 0.08 : 0.12);
 
   return ThemeData(
     useMaterial3: true,
@@ -241,8 +335,11 @@ ThemeData appTheme(Brightness b) {
     fontFamily: _body,
     textTheme: text,
     extensions: [x],
+    splashFactory: InkSparkle.splashFactory,
+    splashColor: pressed,
+    highlightColor: Colors.transparent,
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+      TargetPlatform.android: SflPageTransitions(),
     }),
     appBarTheme: AppBarTheme(
       toolbarHeight: 56,
@@ -250,17 +347,24 @@ ThemeData appTheme(Brightness b) {
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       titleTextStyle: text.titleLarge,
+      systemOverlayStyle: (light
+              ? SystemUiOverlayStyle.dark
+              : SystemUiOverlayStyle.light)
+          .copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      height: 80,
+      height: 68,
       elevation: 0,
-      backgroundColor: c.surfaceContainer,
+      backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: c.secondaryContainer,
+      indicatorColor: c.primaryContainer,
+      indicatorShape: const StadiumBorder(),
       iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
           size: 24,
           color: s.contains(WidgetState.selected)
-              ? c.onSecondaryContainer
+              ? c.primary
               : c.onSurfaceVariant)),
       labelTextStyle: WidgetStateProperty.resolveWith((s) =>
           text.labelMedium!.copyWith(
@@ -270,22 +374,22 @@ ThemeData appTheme(Brightness b) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        shape: const StadiumBorder(),
+        minimumSize: const Size(48, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        shape: round(Corners.button),
         textStyle: text.labelLarge,
         iconSize: 20,
         disabledBackgroundColor: c.surfaceContainerHighest,
-        disabledForegroundColor: light ? const Color(0xFF565D71) : c.onSurfaceVariant,
+        disabledForegroundColor: c.onSurfaceVariant,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        shape: const StadiumBorder(),
+        minimumSize: const Size(48, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        shape: round(Corners.button),
         foregroundColor: c.onSurface,
-        side: BorderSide(color: c.outline),
+        side: BorderSide(color: light ? Stone.s300 : Stone.s700),
         textStyle: text.labelLarge,
         iconSize: 20,
       ),
@@ -294,6 +398,7 @@ ThemeData appTheme(Brightness b) {
       style: TextButton.styleFrom(
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 12),
+        shape: round(Corners.button),
         foregroundColor: c.primary,
         textStyle: text.labelLarge,
         iconSize: 20,
@@ -307,30 +412,26 @@ ThemeData appTheme(Brightness b) {
     ),
     chipTheme: ChipThemeData(
       showCheckmark: false,
-      backgroundColor: Colors.transparent,
-      selectedColor: c.primaryContainer,
-      side: WidgetStateBorderSide.resolveWith((s) => BorderSide(
-          color: s.contains(WidgetState.selected)
-              ? Colors.transparent
-              : c.outlineVariant)),
-      shape: round(10),
+      backgroundColor: light ? Stone.s100 : Stone.s900,
+      selectedColor: c.primary,
+      side: BorderSide.none,
+      shape: const StadiumBorder(),
       labelStyle: SflText.chip.copyWith(
           color: WidgetStateColor.resolveWith((s) =>
-              s.contains(WidgetState.selected)
-                  ? c.onPrimaryContainer
-                  : c.onSurface)),
-      iconTheme: IconThemeData(size: 18, color: c.onSurface),
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 7),
+              s.contains(WidgetState.selected) ? c.onPrimary : c.onSurface)),
+      iconTheme: IconThemeData(size: 18, color: c.onSurfaceVariant),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
       fillColor: x.card,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15.5),
-      border: field(c.outline, 1),
-      enabledBorder: field(c.outline, 1),
+      border: field(light ? Stone.s300 : Stone.s700, 1),
+      enabledBorder: field(light ? Stone.s300 : Stone.s700, 1),
       focusedBorder: field(c.primary, 2),
       errorBorder: field(c.error, 2),
       focusedErrorBorder: field(c.error, 2),
+      hintStyle: text.bodyLarge!.copyWith(color: c.outline),
       helperStyle: text.bodySmall!.copyWith(color: c.onSurfaceVariant),
       errorStyle: text.bodySmall!.copyWith(color: c.error),
       helperMaxLines: 3,
@@ -341,16 +442,17 @@ ThemeData appTheme(Brightness b) {
       backgroundColor: c.inverseSurface,
       contentTextStyle: text.bodyMedium!.copyWith(color: c.onInverseSurface),
       actionTextColor: c.inversePrimary,
-      insetPadding: const EdgeInsets.all(12),
-      shape: round(14),
+      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      elevation: 0,
+      shape: round(Corners.button),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: x.sheet,
       surfaceTintColor: Colors.transparent,
-      modalBarrierColor: light ? const Color(0x730A0D18) : const Color(0x99000000),
+      modalBarrierColor: light ? const Color(0x661C1917) : const Color(0x99000000),
       showDragHandle: true,
-      dragHandleColor: c.outline,
-      dragHandleSize: const Size(32, 4),
+      dragHandleColor: light ? Stone.s300 : Stone.s700,
+      dragHandleSize: const Size(36, 4),
       constraints: const BoxConstraints(maxWidth: 600),
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
@@ -365,7 +467,9 @@ ThemeData appTheme(Brightness b) {
     popupMenuTheme: PopupMenuThemeData(
       color: x.menu,
       surfaceTintColor: Colors.transparent,
-      shape: round(16),
+      elevation: 6,
+      shadowColor: const Color(0x331C1917),
+      shape: round(Corners.small),
       textStyle: text.bodyLarge,
     ),
     dividerTheme:
@@ -373,8 +477,13 @@ ThemeData appTheme(Brightness b) {
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: c.primary,
       circularTrackColor: c.outlineVariant,
+      linearTrackColor: Colors.transparent,
       strokeWidth: 3,
       strokeCap: StrokeCap.round,
+    ),
+    checkboxTheme: CheckboxThemeData(
+      shape: round(6),
+      side: BorderSide(color: c.outline, width: 1.5),
     ),
     switchTheme: SwitchThemeData(
       thumbIcon: WidgetStateProperty.resolveWith((s) =>
